@@ -166,3 +166,10 @@ def branch_last_ts(br, main):
 def log_since(cut, ref, *extra):
     out = gitr("log", f"--since={cut.strftime('%Y-%m-%d %H:%M:%S')}", "--format=%h %s", ref, *extra, "--").stdout
     return [l for l in out.splitlines() if l.strip()]
+
+
+def is_repo_root(path):
+    """path is the top of its own git repository; compared as paths (Windows git prints C:/…, Python C:\…)."""
+    r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True)
+    out = r.stdout.strip()
+    return r.returncode == 0 and bool(out) and Path(out).resolve() == Path(path).resolve()

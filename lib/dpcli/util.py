@@ -75,6 +75,13 @@ def write_json(p, obj):  # temp + rename: no reader or crash ever sees half a ca
     os.replace(tmp, p)
 
 
+def _last_byte(fd, end):
+    if hasattr(os, "pread"):
+        return os.pread(fd, 1, end - 1)
+    os.lseek(fd, end - 1, os.SEEK_SET)  # Windows: no pread; O_APPEND still writes at the end
+    return os.read(fd, 1)
+
+
 def append_jsonl(p, obj):
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -83,7 +90,7 @@ def append_jsonl(p, obj):
     try:
         # a torn write (disk full) left no "\n": start a new line so only the torn record is lost
         end = os.lseek(fd, 0, os.SEEK_END)
-        if end and os.pread(fd, 1, end - 1) != b"\n":
+        if end and _last_byte(fd, end) != b"\n":
             line = "\n" + line
         os.write(fd, line.encode())
     finally:
@@ -93,9 +100,24 @@ def append_jsonl(p, obj):
 @contextlib.contextmanager
 def locked(p):
     """Exclusive lock on journal p while a number is read from it and the record appended (Qn, F-n)."""
-    import fcntl
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+    except ImportError:  # Windows: lock a sidecar file with msvcrt (blocking, retries ~10 s)
+        import hashlib
+        import msvcrt
+        import tempfile
+        key = hashlib.sha1(str(p.resolve()).encode()).hexdigest()[:16]
+        with open(Path(tempfile.gettempdir()) / f"dpcli-{key}.lock", "a+b") as f:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        return
     with open(p, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield

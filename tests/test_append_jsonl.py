@@ -18,6 +18,48 @@ class AppendJsonl(unittest.TestCase):
             self.assertEqual(read_jsonl(p), [{"a": 1}, {"b": 2}])
 
 
+class NoPosixCalls(unittest.TestCase):
+    # Windows has neither os.pread nor fcntl: every journal write raised AttributeError/ImportError
+    def test_append_without_pread(self):
+        import os
+        saved = getattr(os, "pread", None)
+        if saved:
+            del os.pread
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "events.jsonl"
+                p.write_text('{"a": 1}\n{"t"')
+                append_jsonl(p, {"b": 2})
+                self.assertEqual(read_jsonl(p), [{"a": 1}, {"b": 2}])
+        finally:
+            if saved:
+                os.pread = saved
+
+    @unittest.skipUnless(sys.platform == "win32", "msvcrt lock path runs on Windows only")
+    def test_locked_without_fcntl(self):
+        from unittest import mock
+        from dpcli.util import locked
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {"fcntl": None}):
+            p = Path(d) / "decisions.jsonl"
+            with locked(p):
+                append_jsonl(p, {"q": 1})
+            self.assertEqual(read_jsonl(p), [{"q": 1}])
+            self.assertEqual([x.name for x in Path(d).iterdir()], ["decisions.jsonl"])  # no lock file in the journal
+
+
+class RepoRoot(unittest.TestCase):
+    # Windows git prints C:/x while Path gives C:\x: a string compare called every submodule "not a git repository"
+    def test_root_compared_as_path(self):
+        import subprocess
+        from dpcli.gitx import is_repo_root
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            (Path(d) / "sub").mkdir()
+            self.assertTrue(is_repo_root(Path(d)))
+            self.assertTrue(is_repo_root(str(Path(d)) + ("\\" if sys.platform == "win32" else "/")))
+            self.assertFalse(is_repo_root(Path(d) / "sub"))
+
+
 class WriteJson(unittest.TestCase):
     def test_reader_never_sees_a_half_written_card(self):
         # write_text truncated the card in place: `task show` during `task set` read "" -> invalid JSON

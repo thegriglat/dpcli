@@ -5,7 +5,7 @@ import re
 import shutil
 import subprocess
 
-from .. import config, reexec
+from .. import config, gitx, reexec
 from ..util import CLI, DpError, append_jsonl, now
 from .feedback import assign, items, ledger, ledger_path
 
@@ -43,7 +43,7 @@ def cmd_contribute(a):
     if any("Ѐ" <= ch <= "ӿ" for ch in title):  # Cyrillic; "café" is English enough
         raise DpError(f"{a.id}: the hub is public and English, the title is not: --title \"<English title>\"")
     dist = reexec.DIST_DIR
-    if run("git", "rev-parse", "--show-toplevel", cwd=dist).stdout.strip() != str(dist):
+    if not gitx.is_repo_root(dist):
         raise DpError(f"{dist} is not a git repository (install dpcli as a submodule)")
     run("git", "fetch", "-q", "origin", cwd=dist)
     branch = run("git", "branch", "--show-current", cwd=dist).stdout.strip()

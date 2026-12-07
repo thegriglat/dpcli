@@ -1,0 +1,2 @@
+- Windows: journal writes no longer fail — `append_jsonl` falls back to `lseek`+`read` without `os.pread`, `locked()` uses `msvcrt.locking` on a temp-dir lock file without `fcntl`.
+- Windows: `update` and `contribute` recognise the `.dpcli` submodule — its git top level is compared as a path, not a string (`C:/…` vs `C:\…`).

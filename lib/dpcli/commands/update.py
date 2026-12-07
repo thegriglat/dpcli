@@ -86,7 +86,7 @@ def auto():
 def update_dist(a):
     root = gitx.main_worktree() or gitx.toplevel()  # from a task copy too: it re-execs the main copy's dpcli
     dist = dist_dir(root)
-    if not dist.is_dir() or run("git", "rev-parse", "--show-toplevel", cwd=dist).stdout.strip() != str(dist):
+    if not dist.is_dir() or not gitx.is_repo_root(dist):
         return ["update: .dpcli is not a git submodule — reinstall with install.sh"]
     if run("git", "status", "--porcelain", cwd=dist).stdout.strip():
         return ["update: skipped — uncommitted changes in .dpcli (commit them on improve/* or revert)"]
