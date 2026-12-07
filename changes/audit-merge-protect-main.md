@@ -1,0 +1,1 @@
+- merge: with protect_main, a module or task whose base is not main is refused `--into main`, as deliver already did.

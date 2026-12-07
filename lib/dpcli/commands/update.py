@@ -113,6 +113,8 @@ def update_dist(a):
 
 
 def committed(h):
+    if isinstance(h, list):
+        return f", not committed: your own uncommitted edits in {', '.join(h[:3])} — commit them and dpcli's changes yourself"
     if h is None:
         return f", not committed: {config.main_branch()} is protected (protect_main) — commit it on a branch, deliver via MR"
     return f", committed {h}" if h else ""
@@ -120,18 +122,26 @@ def committed(h):
 
 def render_and_commit(root, msg):
     """init + commit of the generated files.
-    -> (commit hash, "" when nothing changed, None when held off a protected main; None | init's error)."""
+    -> (commit hash, "" when nothing changed, None when held off a protected main, [paths] when the user had
+    uncommitted edits there before init — never committed for them; None | init's error)."""
+    wf = config.repo_path(config.get("workflow"), root=root).resolve()
+    extra = [str(wf.relative_to(root.resolve()))] if root.resolve() in wf.parents else []  # outside the repo: not ours to commit
+    status = lambda paths: [l[3:] for l in run("git", "status", "--porcelain", "--", *paths, cwd=root).stdout.splitlines()]  # noqa: E731
+    own = status([p for p in GENERATED + extra if p != ".dpcli" and (root / p).exists()])  # .dpcli: the checkout just made
     r = run(sys.executable, str(reexec.entry()), "init", cwd=root)
     if r.returncode:
         return "", short((r.stderr or r.stdout).strip(), 200) or f"exit {r.returncode}"
-    wf = config.repo_path(config.get("workflow"), root=root).resolve()
-    extra = [str(wf.relative_to(root.resolve()))] if root.resolve() in wf.parents else []  # outside the repo: not ours to commit
     paths = [p for p in GENERATED + extra if (root / p).exists()]
-    if run("git", "status", "--porcelain", "--", *paths, cwd=root).stdout.strip():
+    if own:
+        return own, None
+    if status(paths):
         if config.get("protect_main") and run("git", "branch", "--show-current", cwd=root).stdout.strip() == config.main_branch():
             return None, None
         return gitx.commit_paths(root, paths, lang_commit(msg, msg)), None
     return "", None
+
+
+HUB_BOTS = {"github-actions", "github-actions[bot]", "app/github-actions"}
 
 
 def check_prs():
@@ -151,8 +161,9 @@ def check_prs():
             continue
         state = str(info.get("state", "")).upper()
         labels = {x.get("name") for x in info.get("labels") or []} | ({"rejected"} if info.get("stateReason") == "NOT_PLANNED" else set())
-        verdict = next((x.get("body", "") for x in reversed(info.get("comments") or [])
-                        if re.search("VERDICT:|^Not a dpcli change", x.get("body", ""))), "")
+        verdict = next((x.get("body", "") for x in reversed(info.get("comments") or [])  # the hub bot's own, as tools/decide.py
+                        if (x.get("author") or {}).get("login") in HUB_BOTS
+                        and x.get("body", "").startswith(("VERDICT:", "Not a dpcli change"))), "")
         why = short(" ".join(l.strip("- ") for l in verdict.splitlines()[1:] if l.strip()), 200)
         tag = url.rstrip("/").rsplit("/", 2)[-2] + "/" + url.rstrip("/").rsplit("/", 1)[-1]
         if state == "MERGED":  # rejected/closed: the branch may be the only copy, harness-retro may rework it

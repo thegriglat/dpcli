@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 INIT = "lib/dpcli/__init__.py"
-DIST = ("dpcli", "lib/", "agents/", "skills/", "templates/", "dpcli.example.yml", "install.sh")
+DIST = ("dpcli", "lib/", "agents/", "skills/", "templates/", "hooks/", "dpcli.example.yml", "install.sh")
 MAX_DIFF = 1500
 LEAKS = [(r"(?<![\w.])/(?:root|home/[\w.-]+|Users/[\w.-]+)/", "absolute home path"),
          (r"[\w.+-]+@(?!example\.com|anthropic\.com|users\.noreply\.github\.com)[\w-]+\.[\w.]+", "e-mail address")]

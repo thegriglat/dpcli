@@ -73,7 +73,6 @@ DEFAULTS = {
 }
 
 _CFG = None
-_PATH = None
 
 
 def merge(base, over):
@@ -125,21 +124,16 @@ def parse_file(p):
 
 def load():
     """Config (cached per process)."""
-    global _CFG, _PATH
+    global _CFG
     if _CFG is None:
-        _PATH = find_file()
-        _CFG = merge(DEFAULTS, parse_file(_PATH) if _PATH else {})
+        p = find_file()
+        _CFG = merge(DEFAULTS, parse_file(p) if p else {})
     return _CFG
 
 
-def path_of_config():
-    load()
-    return _PATH
-
-
 def reset():
-    global _CFG, _PATH, _PROJECT
-    _CFG = _PATH = _PROJECT = None
+    global _CFG, _PROJECT
+    _CFG = _PROJECT = None
 
 
 def get(key, default=None):

@@ -141,6 +141,47 @@ class Questions(unittest.TestCase):
         p.ok("decide", "aa", "Решили так", "--why", "потому")
         self.assertIn("Решили так", p.ok("log", "aa"))
 
+    def test_parallel_asks_and_clusters_get_distinct_numbers(self):
+        # Qn and F-n were "count + 1" read, then appended: two at once took the same number
+        import subprocess
+        import sys
+        p = Project()
+        self.addCleanup(p.cleanup)
+        p.ok("module", "init", "aa", "--code", "AA")
+        start = lambda *a: subprocess.Popen([sys.executable, str(p.cli), *a], cwd=p.root, env=p.env(),  # noqa: E731
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        procs = [start("decide", "aa", f"q{i}?", "--ask") for i in range(8)]
+        procs += [start("feedback", "new", f"c{i}", "--match", f"c{i}", "--scope", "dpcli") for i in range(8)]
+        for pr in procs:
+            pr.communicate(timeout=60)
+        home = p.root / "docs" / "plan" / "aa"
+        qs = [json.loads(l)["id"] for l in (home / "decisions.jsonl").read_text().splitlines() if l.strip()]
+        self.assertEqual(sorted(qs), sorted(f"Q{i}" for i in range(1, 9)))
+        led = [json.loads(l)["id"] for l in (p.root / ".dpcli-local" / "feedback.jsonl").read_text().splitlines() if l.strip()]
+        self.assertEqual(sorted(led), sorted(f"F-{i}" for i in range(1, 9)))
+
+    def test_inbox_misses_nothing_written_in_the_same_second(self):
+        # the read marker was now() at one-second resolution and `t <= marker` was skipped: a note written in the
+        # second of a read was never shown
+        p = Project()
+        self.addCleanup(p.cleanup)
+        p.ok("module", "init", "aa", "--code", "AA")
+        p.ok("task", "new", "aa", "--type", "dp-writer", "--title", "T", "--no-copy")
+        p.ok("task", "note", "AA-1", "first rule", "--by", "coordinator")
+        self.assertIn("first rule", p.ok("inbox", "AA-1"))
+        home = p.root / "docs" / "plan" / "aa"
+        t = max(json.loads(l)["t"] for l in (home / "events.jsonl").read_text().splitlines() if l.strip())
+        with open(home / "events.jsonl", "a") as f:  # a note in the very second of that read
+            f.write(json.dumps({"t": t, "by": "coordinator", "task": "AA-1", "ev": "note", "note": "second rule",
+                                "addendum": True}) + "\n")
+        out = p.ok("inbox", "AA-1")
+        self.assertIn("second rule", out)
+        self.assertNotIn("first rule", out)
+        self.assertIn("nothing new", p.ok("inbox", "AA-1"))
+        p.ok("decide", "aa", "pick B", "--by", "user")
+        self.assertIn("pick B", p.ok("inbox", "aa"))
+        self.assertIn("nothing new", p.ok("inbox", "aa"))  # read once, not twice
+
     def test_task_note_and_set(self):
         p = Project()
         self.addCleanup(p.cleanup)

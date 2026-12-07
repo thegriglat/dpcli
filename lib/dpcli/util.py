@@ -1,8 +1,11 @@
 """Shared helpers: errors, argument parser, time, JSON/JSONL, short formatting."""
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +35,27 @@ def subgroup(sp, name, help):
     return p._dpcli_sub
 
 
+def run_bash(cmd, timeout, **kw):
+    """bash -c cmd in its own process group -> (code, stdout, stderr); on timeout the whole group is killed (a test
+    server bash started must not outlive the check) and the output so far is kept, code 124."""
+    pr = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          start_new_session=True, **kw)
+    try:
+        out, err = pr.communicate(timeout=timeout)
+        return pr.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(pr.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            out, err = pr.communicate(timeout=10)
+        except subprocess.TimeoutExpired:  # a child left the group (setsid) and holds the pipe
+            pr.kill()
+            out, err = "", ""
+        return 124, out or "", (err or "") + f"\n[dpcli] timeout {timeout} s"
+
+
 def now():
     return dt.datetime.now().replace(microsecond=0).isoformat()
 
@@ -46,9 +70,12 @@ def read_json(p):
 
 
 def write_json(p, obj):
+    """Whole or not at all: a reader in another process never sees a half-written card, a crash never leaves one."""
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+    os.replace(tmp, p)
 
 
 def append_jsonl(p, obj):
@@ -64,6 +91,17 @@ def append_jsonl(p, obj):
         os.write(fd, line.encode())
     finally:
         os.close(fd)
+
+
+@contextlib.contextmanager
+def locked(p):
+    """Exclusive lock on journal p while a number is read from it and the record appended (Qn, F-n)."""
+    import fcntl
+    p = Path(p)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def read_jsonl(p):

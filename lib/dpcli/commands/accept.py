@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .. import agents, config, copies, gitx, reexec
 from ..journal import add_event, by_default, expect_arg, find_task
-from ..util import CLI, DpError, die, now, read_json, read_jsonl, rel, short, write_json
+from ..util import CLI, DpError, die, now, read_json, read_jsonl, rel, run_bash, short, write_json
 from .jobs import job_start, qualify, tmux_args, tmux_opts
 
 
@@ -149,13 +149,9 @@ def run_check(c, cwd, logdir, idx, tid):
         safe = safe.encode()[:100].decode(errors="ignore") + "-" + hashlib.sha1(name.encode()).hexdigest()[:10]
     log = logdir / f"{safe}.log"  # by name: --only or a re-created check must not leave stale logs under other numbers
     t0 = time.time()
-    try:
-        r = subprocess.run(["bash", "-c", cmd], cwd=wd, env=env, capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=c.get("timeout", 900))  # `prettier --check` without files reads stdin
-        code, out = r.returncode, r.stdout + ("\n" + r.stderr if r.stderr else "")
-    except subprocess.TimeoutExpired as e:
-        code, out = 124, (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        out += f"\n[dpcli] timeout {c.get('timeout', 900)} s"
+    # stdin closed: `prettier --check` without files reads stdin
+    code, so, se = run_bash(cmd, c.get("timeout", 900), cwd=wd, env=env, stdin=subprocess.DEVNULL)
+    out = so + ("\n" + se if se else "")
     dur = time.time() - t0
     log.write_text(f"$ cd {wd}\n$ {cmd}\n[exit {code}, {dur:.0f} s]\n\n{out}")
     ok, val = judge(exp, code, out) if code != 124 else (False, "timeout")

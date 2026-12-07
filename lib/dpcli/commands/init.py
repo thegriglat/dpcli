@@ -106,7 +106,6 @@ class Init:
             config.reset()
         else:  # no config on disk: values from what would be created
             config._CFG = config.merge(config.DEFAULTS, data)
-            config._PATH = None
 
     def values(self):
         return {

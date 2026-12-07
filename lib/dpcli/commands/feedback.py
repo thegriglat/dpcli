@@ -4,7 +4,7 @@ import statistics
 
 from .. import config
 from ..journal import all_modules, task_cards
-from ..util import CLI, DpError, append_jsonl, now, read_json, read_jsonl, short
+from ..util import CLI, DpError, append_jsonl, locked, now, read_json, read_jsonl, short
 
 # dpcli commands and frequent topics: unclustered frictions are grouped by the first one mentioned
 TOPICS = ["task show", "task brief", "task new", "task set", "task note", "task sync", "accept", "report", "review",
@@ -114,10 +114,11 @@ def cmd_feedback(a):
             re.compile(a.match)
         except re.error as e:
             raise DpError(f"--match: invalid regex ({e})")
-        n = 1 + max((int(f[2:]) for f in ledger() if f[2:].isdigit()), default=0)
-        fid = f"F-{n}"
-        append_jsonl(ledger_path(), {"t": now(), "id": fid, "kind": "cluster", "title": a.title, "match": a.match,
-                                     "scope": a.scope, "why": a.why or ""})
+        with locked(ledger_path()):  # two at once must not both get F-n
+            n = 1 + max((int(f[2:]) for f in ledger() if f[2:].isdigit()), default=0)
+            fid = f"F-{n}"
+            append_jsonl(ledger_path(), {"t": now(), "id": fid, "kind": "cluster", "title": a.title, "match": a.match,
+                                         "scope": a.scope, "why": a.why or ""})
         print(f"{fid}: {a.title} [{a.scope}] → {CLI} feedback show {fid}")
         return
     led = ledger()
@@ -202,6 +203,14 @@ def cmd_stats(a):
                                                       for n, v in sorted(durs.items(), key=lambda kv: -max(kv[1]))))
 
 
+def claude_logs(root):
+    """Claude Code's log dir of a project: every non-alphanumeric character of its path becomes "-"
+    (skills/harness-retro/cost.py, a standalone script, keeps the same rule)."""
+    import re
+    from pathlib import Path
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root))
+
+
 def agent_usage(task_module, since=""):
     """({module: {role: [context tokens, agents], "tasks": {ID: tokens}}}, (main sessions' tokens, sessions, largest
     turn) | None) from Claude Code's logs of this project. An agent is dpcli's when its first message is a brief:
@@ -210,7 +219,7 @@ def agent_usage(task_module, since=""):
     from pathlib import Path
     from .. import gitx
     root = gitx.main_worktree()
-    base = Path.home() / ".claude" / "projects" / re.sub(r"[/_.]", "-", str(root)) if root else None
+    base = claude_logs(root) if root else None
     out = {}
     have = base and base.is_dir()
     main = [_log_ctx(f, since) for f in sorted(base.glob("*.jsonl"))] if have else []  # main sessions: not per module

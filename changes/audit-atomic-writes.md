@@ -1,0 +1,1 @@
+- Task cards, reports and results are written atomically (temp file + rename): a reader in another process never sees a half-written card. `decide --ask` and `feedback new` take a lock, so parallel calls get distinct Qn / F-n.

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 from . import config, gitx
-from .util import DpError, pretty
+from .util import DpError, pretty, run_bash
 
 CRYPT_MAGIC = b"\x00GITCRYPT"
 
@@ -172,11 +172,8 @@ def setup(path):
         env = dict(os.environ, DPCLI_COPY=str(path), DPCLI_MAIN_COPY=str(main),
                    DPCLI_BRANCH=gitx.git("branch", "--show-current", cwd=path))
         to = int(config.get("worktree.setup_timeout", 1800))
-        try:
-            r = subprocess.run(["bash", "-c", str(cmd)], cwd=path, env=env, capture_output=True, text=True, timeout=to)
-            ok, tail = r.returncode == 0, (r.stderr.strip() or r.stdout.strip()).splitlines()[-3:]
-        except subprocess.TimeoutExpired:
-            ok, tail = False, [f"timeout {to}s"]
+        code, so, se = run_bash(str(cmd), to, cwd=path, env=env)
+        ok, tail = code == 0, (se.strip() or so.strip()).splitlines()[-3:]
         lines.append(f"worktree.setup: {'ok' if ok else 'ERROR — ' + ' | '.join(tail)}")
         if not ok:
             lines.append(f"retry: .dpcli/dpcli copy setup {path}")

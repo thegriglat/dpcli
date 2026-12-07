@@ -108,6 +108,15 @@ class Contribute(unittest.TestCase):
         self.assertIn("Related: #5", body)  # the fix is sent; the merge does not close a merely similar issue
         self.assertNotIn("Fixes", body)
 
+    def test_fix_next_to_a_similar_pr_is_sent_not_a_plus_one(self):
+        # a +1 recorded the other PR as F-1's; its merge then deleted the unsent improve/F-1-* branch
+        self.improve()
+        similar = json.dumps([{"number": 7, "title": "Long accept blocks agents", "url": "https://github.com/o/r/pull/7"}])
+        self.assertIn("pull/12", self.p.ok("contribute", "F-1", env={**self.env, "FAKE_SEARCH": similar}))
+        body = next(c for c in self.calls() if c[:2] == ["pr", "create"])
+        self.assertIn("Related: #7", body[body.index("--body") + 1])
+        self.assertFalse(any(c[:2] == ["issue", "comment"] for c in self.calls()))
+
     def test_issue_without_commits_only_on_request(self):
         code, _, err = self.p.run("contribute", "F-1", env=self.env)  # no fix in .dpcli: no silent issue
         self.assertEqual(code, 1)

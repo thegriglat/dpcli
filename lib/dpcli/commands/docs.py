@@ -25,6 +25,7 @@ import fnmatch
 import json
 import re
 import subprocess
+import urllib.parse
 from pathlib import Path
 
 from .. import config, yamlmini
@@ -198,7 +199,7 @@ def check_links(x, r, body):
     for t in LINK.findall(body):
         if re.match(r"^[a-z][a-z0-9+.-]*:|^#", t):
             continue
-        p = t.split("#")[0].split("?")[0]
+        p = urllib.parse.unquote(t.split("#")[0].split("?")[0])  # my%20file.md is "my file.md"
         if not p:
             continue
         tgt = x.root / p[1:] if p.startswith("/") else (x.root / r).parent / p
@@ -292,7 +293,9 @@ def cmd_check(x, a):
                 if live and live != have:
                     warn.append(f"{r}: frontmatter contracts differ from headings (docs init --refresh-contracts)")
         for rel in fm.get("related", []) if isinstance(fm.get("related"), list) else []:
-            if not (x.root / rel).exists():
+            if not isinstance(rel, str):
+                err.append(f"{r}: related item {rel} is not a path")
+            elif not (x.root / rel).exists():
                 err.append(f"{r}: related -> no file {rel}")
         for t_ in check_links(x, r, body):
             err.append(f"{r}: broken link {t_}")
@@ -377,10 +380,8 @@ def default_fm(x, r, body):
         fm["applied_in"] = ""
     if t == "contract":
         fm["contracts"] = contract_ids(body)
-    if r == x.index_path or _under(r, x.reg):
-        fm["generated"] = r != f"{x.reg}/findings.md"
-        if not fm["generated"]:
-            del fm["generated"]
+    if r in generated_paths(x):  # findings.md and its <name>-findings.md parts are hand-written
+        fm["generated"] = True
     return fm
 
 
@@ -491,7 +492,7 @@ def cmd_findings(x, a):
     q, n = (a.text or "").lower(), 0
     for f in [p] + sorted(p.parent.glob("*-findings.md")):
         fm, body = split_fm(read(f))
-        mod = "" if f == p else str(fm.get("module") or "")  # before the first '## ' the module comes from frontmatter
+        mod = "" if f == p else str((fm or {}).get("module") or "")  # before the first '## ' the module comes from frontmatter
         for l in body.split("\n"):
             if l.startswith("## "):
                 mod = l[3:].strip()

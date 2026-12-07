@@ -43,11 +43,6 @@ def archive_tag(mod):
     return config.subst(t, module=mod) if t else None
 
 
-def resolve_generated(root, files):
-    from .docs import resolve_generated as rg
-    return rg(root, files)
-
-
 def fm(mod, summary, area=None, archive=None, plan=True):
     from .docs import dump_fm  # same frontmatter format that docs check validates
     d = {"type": "journal", "status": "closed", "module": mod}
@@ -74,12 +69,6 @@ def day(t):
 
 def approved():
     return lang_text("approved by the developer", "утверждено разработчиком")
-
-
-def __getattr__(name):  # APPROVED depends on the configured language: resolve lazily
-    if name == "APPROVED":
-        return approved()
-    raise AttributeError(name)
 
 
 # a "why" that only names the source ("user's answer 2026-10-09") is not a reason; Russian forms kept for old journals
@@ -452,6 +441,7 @@ def cmd_deliver(a):
             raise DpError(f"module copy {pretty(mcopy)} is dirty — uncommitted changes will not be delivered")
     if gitx.dirty(target):
         raise DpError(f"copy {pretty(target)} is dirty — refusing")
+    from .docs import resolve_generated
     keep_items(a.module)  # before the squash touches the target: a failure here leaves nothing half-done
     r = gitx.gitr("merge", "--squash", br, cwd=target)
     files = [f for f in gitx.gitr("-c", "core.quotepath=off", "diff", "--name-only", "-z", "--diff-filter=U",

@@ -87,10 +87,11 @@ def base_of(br):
 def cmd_merge(a):
     from .search import sem_index_bg
     br = resolve_branch(a.branch)
-    into = a.into or base_of(br)
+    base = base_of(br)
+    into = a.into or base
     if not into:
         raise DpError(f"{br} is not a dpcli module or task branch: give --into <branch>")
-    guard_main(into, bool(a.into))
+    guard_main(into, bool(a.into), base)  # as deliver: a module or task from another base never goes into main
     path = gitx.copy_of(into)
     if not path:  # no copy can open it (e.g. a vendored .dpcli on main vs the submodule): a fast-forward needs none
         old = gitx.gitr("rev-parse", f"refs/heads/{into}").stdout.strip()

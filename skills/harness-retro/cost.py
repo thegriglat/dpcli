@@ -11,8 +11,8 @@ ap.add_argument("--since", default="", help="YYYY-MM-DD — only turns from this
 ap.add_argument("--dir", default=str(Path.cwd()), help="project root")
 a = ap.parse_args()
 
-# ~/.claude/projects/<path with / _ . replaced by ->
-logs = Path.home() / ".claude" / "projects" / re.sub(r"[/_.]", "-", a.dir)
+# ~/.claude/projects/<path, every non-alphanumeric character replaced by -> (as dpcli's feedback.claude_logs)
+logs = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", a.dir)
 if not logs.is_dir():
     raise SystemExit(f"no logs: {logs}")
 

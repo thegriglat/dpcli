@@ -4,7 +4,7 @@ import os
 
 from ..journal import (EVENT_KINDS, ID_RE, add_event, all_modules, by_default, ensure_module, find_task, module_home,
                        open_questions, question_answers, resolve_target)
-from ..util import CLI, DpError, age, append_jsonl, hm, now, read_jsonl, short
+from ..util import CLI, DpError, age, append_jsonl, hm, locked, now, read_jsonl, short
 from .plan import DEFAULT_SECTION, plan_edit
 
 
@@ -20,7 +20,6 @@ def cmd_decide(a):
     mods = all_modules()
     home = mods.get(a.module) or module_home(a.module)
     ensure_module(a.module, home)
-    decs = read_jsonl(home / "decisions.jsonl")
     d = {"t": a.date or now(), "by": a.by or by_default(a), "text": a.text}
     plan_note = ""
     if a.plan is not None:
@@ -33,14 +32,15 @@ def cmd_decide(a):
         d["why"] = a.why
     if a.task:
         d["task"] = a.task
-    if a.ask:
-        n = 1 + sum(1 for x in decs if x.get("kind") == "question")
-        d.update({"kind": "question", "id": f"Q{n}"})
-    else:
-        d["kind"] = "decision"
-        if a.answers:
-            d["answers"] = a.answers
-    append_jsonl(home / "decisions.jsonl", d)
+    with locked(home / "decisions.jsonl"):  # two asking at once must not both get Qn
+        if a.ask:
+            n = 1 + sum(1 for x in read_jsonl(home / "decisions.jsonl") if x.get("kind") == "question")
+            d.update({"kind": "question", "id": f"Q{n}"})
+        else:
+            d["kind"] = "decision"
+            if a.answers:
+                d["answers"] = a.answers
+        append_jsonl(home / "decisions.jsonl", d)
     print(f"{a.module}: {d.get('id', 'decision')} recorded ({d['by']}){plan_note}")
 
 
@@ -68,15 +68,29 @@ def cmd_log(a):
                   f"{short(e.get('text', ''), 100 if not a.full else 10000)}{why}{mark(e)}")
 
 
+def unread(stamp_p, *journals):
+    """Records of each journal not yet read, by the marker "<records read> …" (journals are append-only: a count misses
+    nothing written in the second of a read, which a time marker did). A legacy time marker: records from that time on.
+    -> ([new records per journal], marker to write)."""
+    mark = stamp_p.read_text().split() if stamp_p.exists() else []
+    recs = [read_jsonl(j) for j in journals]
+    if len(mark) == len(journals) and all(x.isdigit() for x in mark):
+        new = [r[int(n):] for r, n in zip(recs, mark)]
+    else:
+        since = mark[0] if mark else ""
+        new = [[x for x in r if x.get("t", "") >= since] for r in recs]
+    return new, " ".join(str(len(r)) for r in recs) + "\n"
+
+
 def inbox_task(a):
     """inbox <ID>: card addenda and edits since last read (marker per reader and task)."""
     mod, home = find_task(a.module)
     reader = a.by or os.environ.get("DPCLI_ROLE") or "executor"
     stamp_p = home / f".read_{reader}.{a.module}"
-    since = stamp_p.read_text().strip() if stamp_p.exists() else ""
+    (evs,), mark = unread(stamp_p, home / "events.jsonl")
     items = []
-    for e in read_jsonl(home / "events.jsonl"):
-        if e.get("task") != a.module or e.get("t", "") <= since or e.get("by") == reader:
+    for e in evs:
+        if e.get("task") != a.module or e.get("by") == reader:
             continue
         if e.get("addendum"):
             items.append((e["t"], f"addendum ({e.get('by', '-')}): {e['note']}"))
@@ -87,7 +101,7 @@ def inbox_task(a):
     for t, what in items[-a.max:]:
         print(f"{hm(t)} {short(what, 400 if not a.full else 10000)}")
     if not a.peek:
-        stamp_p.write_text(now() + "\n")
+        stamp_p.write_text(mark)
 
 
 def cmd_inbox(a):
@@ -99,12 +113,11 @@ def cmd_inbox(a):
     home = mods[a.module]
     reader = a.by or os.environ.get("DPCLI_ROLE") or "coordinator"
     stamp_p = home / f".read_{reader}"
-    since = stamp_p.read_text().strip() if stamp_p.exists() else ""
-    decs = read_jsonl(home / "decisions.jsonl")
-    qtext = {d.get("id"): d.get("text", "") for d in decs if d.get("kind") == "question"}
+    (new_decs, evs), mark = unread(stamp_p, home / "decisions.jsonl", home / "events.jsonl")
+    qtext = {d.get("id"): d.get("text", "") for d in read_jsonl(home / "decisions.jsonl") if d.get("kind") == "question"}
     items = []
-    for d in decs:
-        if d.get("t", "") < since or d.get("by") == reader:
+    for d in new_decs:
+        if d.get("by") == reader:
             continue
         if d.get("kind") == "question":
             what = f"question {d['id']}: {d['text']}"
@@ -113,8 +126,8 @@ def cmd_inbox(a):
         else:
             what = f"decision: {d['text']}"
         items.append((d["t"], f"{what}" + (f" — {d['why']}" if d.get("why") else "") + f" ({d.get('by', '-')})"))
-    for e in read_jsonl(home / "events.jsonl"):
-        if e.get("t", "") >= since and e.get("ev") in ("plan", "note") and e.get("by") != reader:
+    for e in evs:
+        if e.get("ev") in ("plan", "note") and e.get("by") != reader:
             items.append((e["t"], f"{'plan edit' if e['ev'] == 'plan' else 'note'} ({e.get('by', '-')}): {e.get('note', '')}"))
     items.sort()
     if not items:
@@ -126,7 +139,7 @@ def cmd_inbox(a):
         for t, what in items[-a.max:]:
             print(f"{hm(t)} {short(what, 400 if not a.full else 10000)}")
     if not a.peek:
-        stamp_p.write_text(now() + "\n")
+        stamp_p.write_text(mark)
 
 
 def find_open_question(qid, module=None):
