@@ -21,6 +21,8 @@ def resolve_branch(x):
 
 
 def cmd_module_new(a):
+    from .update import auto
+    auto()
     mod = a.module
     br = config.module_branch(mod)
     copy = config.module_copy(mod)

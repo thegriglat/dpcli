@@ -2,6 +2,7 @@
 import concurrent.futures as cf
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -232,7 +233,7 @@ def changed_files(cwd, base):
 
 
 def scope_check(card, cwd, mod):
-    """(ok | None = skipped, value): task-branch changed files are within scope and disjoint from dont_touch."""
+    """(True | "warn" = files outside scope | False = dont_touch | None = skipped, value)."""
     scope = [p for x in card.get("scope") or [] for p in _pat(x)]
     if not any(scope):
         return None, "skipped: empty scope"
@@ -263,12 +264,11 @@ def scope_check(card, cwd, mod):
     note = f" ({merges} merge commit(s): conflict resolutions not checked)" if merges not in ("", "0") else ""
     if not out and not bad:
         return True, f"{len(files)} file(s) within bounds{note}"
-    parts = []
-    if out:
-        parts.append("outside scope: " + ", ".join(out[:10]) + (f" … (+{len(out) - 10})" if len(out) > 10 else ""))
+    lst = lambda xs: ", ".join(xs[:10]) + (f" … (+{len(xs) - 10})" if len(xs) > 10 else "")
     if bad:
-        parts.append("in dont_touch: " + ", ".join(bad[:10]) + (f" … (+{len(bad) - 10})" if len(bad) > 10 else ""))
-    return False, "; ".join(parts) + note
+        return False, f"in dont_touch: {lst(bad)}" + (f"; outside scope: {lst(out)}" if out else "") + note
+    # a warning, not FAIL: a needed file the card forgot cost a rework round; dont_touch guards what must not move
+    return "warn", f"outside scope: {lst(out)}{note}"
 
 
 def accept_bg(a, cwd, logdir):
@@ -294,6 +294,25 @@ def accept_bg(a, cwd, logdir):
         die(str(e))
     print(f"wait: {CLI} job wait {short_name} {a.timeout}; result in events ({CLI} log {a.id}), logs in {rel(logdir)}")
     sys.exit(0)
+
+
+def check_key(c):
+    """A stored result counts only for the same check definition (task set may change cmd/expect)."""
+    return hashlib.sha1(json.dumps(c, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def reusable(cwd, mod, stores):
+    """{check name: stored result} that passed on this tree; {} when the copy has uncommitted work."""
+    skip = [f"{config.plan_dir()}/{mod}/", str(config.get("checks.log_dir") or "build/dpcli")]
+    if any(not path_in(f, skip) for _xy, f in gitx.status_entries(cwd, "--untracked-files=all")):
+        return {}
+    tree = gitx.gitr("rev-parse", "HEAD^{tree}", cwd=cwd).stdout.strip()
+    out = {}
+    for s in stores:
+        for n, v in (read_json(s) or {}).items():
+            if v.get("ok") and tree and v.get("tree") == tree:
+                out.setdefault(n, v)
+    return out
 
 
 def expected_seconds(logdir, home, tid, checks, jobs):
@@ -332,6 +351,10 @@ def cmd_accept(a):
     if not a.fg and limit and est > limit:  # a foreground run this long hits the agent's tool timeout
         print(f"{a.id}: last run took ~{est:.0f} s > {limit} s — running in the background ({CLI} accept … --fg to wait here)")
         return accept_bg(a, cwd, logdir)
+    stores = [logdir / "results.json", config.repo_path(config.get("checks.log_dir", "build/dpcli"), root=cwd) / a.id / "results.json"]
+    old = {} if a.fresh else reusable(cwd, mod, stores)
+    reused = [c for c in checks if (old.get(c.get("name")) or {}).get("key") == check_key(c)]
+    checks = [c for c in checks if c not in reused]
     with cf.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
         def one(ic):
             nm = ic[1].get("name", f"check{ic[0]}")
@@ -340,11 +363,17 @@ def cmd_accept(a):
             print(f"{'PASS' if r[1] else 'FAIL'} {nm} {r[4]:.0f} s", file=sys.stderr, flush=True)
             return r
         res = list(ex.map(one, enumerate(checks, 1)))
+    keys = {c.get("name", f"check{i}"): check_key(c) for i, c in enumerate(checks, 1)}
+    reused_names = {c["name"] for c in reused}
+    for c in reused:
+        v = old[c["name"]]
+        res.append((c["name"], True, f"{v.get('val')} · reused ({v.get('head')}, --fresh re-runs)", "", 0))
+        keys[c["name"]] = v["key"]
     sc_ok, sc_val = scope_check(card, cwd, mod)
     w = max(len(r[0]) for r in res + [("scope",)])
     for name, ok, val, log, dur in res:
         print(f"{'PASS' if ok else 'FAIL'} {name:<{w}} {val}" + (f"  [{rel(log)}]" if log and (not ok or a.full) else ""))
-    print(f"{'SKIP' if sc_ok is None else 'PASS' if sc_ok else 'FAIL'} {'scope':<{w}} {sc_val}")
+    print(f"{'SKIP' if sc_ok is None else 'WARN' if sc_ok == 'warn' else 'PASS' if sc_ok else 'FAIL'} {'scope':<{w}} {sc_val}")
     npass = sum(r[1] for r in res)
     allok = npass == len(res) and sc_ok is not False
     stash = gitx.git("stash", "list", cwd=cwd).splitlines()
@@ -355,13 +384,17 @@ def cmd_accept(a):
           + ("" if allok else "; logs " + rel(logdir)))
     # summary over all card checks: latest result of each (for the copy's current HEAD)
     head = gitx.gitr("rev-parse", "--short", "HEAD", cwd=cwd).stdout.strip()
+    tree = gitx.gitr("rev-parse", "HEAD^{tree}", cwd=cwd).stdout.strip()
     resf = logdir / "results.json"
     store = read_json(resf) or {}
     for name, ok, val, log, dur in res:
-        store[name] = {"ok": ok, "val": val, "t": now(), "head": head, "dur": round(dur)}
+        if name in reused_names:  # reused: its record, possibly from the task copy's store
+            store[name] = old[name]
+            continue
+        store[name] = {"ok": ok, "val": val, "t": now(), "head": head, "tree": tree, "key": keys.get(name), "dur": round(dur)}
     write_json(resf, store)
     allnames = [c.get("name") for c in card.get("accept", [])]
-    cur = {n: store[n] for n in allnames if n in store and store[n].get("head") == head}
+    cur = {n: store[n] for n in allnames if n in store and (store[n].get("tree") or store[n].get("head")) in (tree, head)}
     n_ok = sum(1 for v in cur.values() if v["ok"])
     if a.only or len(cur) < len(allnames):
         gaps = [f"{n}={'FAIL' if n in cur else ('stale' if n in store else 'not run')}"
@@ -369,13 +402,13 @@ def cmd_accept(a):
         print(f"Card total ({head}): {n_ok}/{len(allnames)} PASS" + (f"; missing: {', '.join(gaps)}" if gaps else ""))
     if not a.dry:
         summ = "; ".join(f"{n}={'ok' if cur[n]['ok'] else 'FAIL'}:{short(cur[n]['val'], 30)}" for n in cur)
-        if sc_ok is False:
-            summ += f"; scope=FAIL:{short(sc_val, 60)}"
+        if sc_ok in (False, "warn"):
+            summ += f"; scope={'FAIL' if sc_ok is False else 'WARN'}:{short(sc_val, 60)}"
         full_set = n_ok == len(allnames)
         need_rev = agents.needs_review(card.get("type")) and not a.here and not a.no_review
         kind = "accepted" if allok and full_set and not a.no_accept and not need_rev else "checked"
         add_event(home, a.id, kind, by_default(a), note=f"{n_ok}/{len(allnames)} {summ}", commits=a.commit,
-                  durs={name: round(dur) for name, ok, val, log, dur in res})
+                  durs={name: round(dur) for name, ok, val, log, dur in res if name not in reused_names})
         if allok and full_set and need_rev:
             print(f"{a.id}: PASS -> review: {agents.reviewer_name()} (job: {CLI} task brief {a.id} --review), verdict: {CLI} review {a.id}")
     sys.exit(0 if allok else 1)
@@ -388,6 +421,7 @@ def register(sp):
     q.add_argument("--here", action="store_true", help="in the current copy (after merging into the module branch)")
     q.add_argument("-j", "--jobs", type=int, default=1); q.add_argument("--commit", action="append")
     q.add_argument("--dry", action="store_true", help="do not write the event")
+    q.add_argument("--fresh", action="store_true", help="run every check, even one that passed on this tree")
     q.add_argument("--no-accept", dest="no_accept", action="store_true", help="record checked even if all PASS")
     q.add_argument("--no-review", dest="no_review", action="store_true",
                    help="types with dpcli_review: accepted without review (default: PASS -> checked, awaits reviewer)")

@@ -1,7 +1,7 @@
 ---
 name: dp-writer
 description: "{{project}} writer — documents and texts (documentation, change descriptions, user notes). Writes from facts in the repository, invents nothing."
-model: sonnet
+model: inherit
 effort: medium
 disallowedTools: [Agent, WebSearch, WebFetch]
 dpcli_role: executor

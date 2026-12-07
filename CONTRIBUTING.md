@@ -15,7 +15,7 @@ Texts sent here are **anonymized**: no project names, paths, people or quotes â€
 
 ## What happens to your PR
 
-CI first merges current `main` into the PR (a conflict sends it back), then runs the tests and a budget check (size of agent prompts and code must not grow without a reason), then an AI reviewer posts `VERDICT: accept | rework | reject` with arguments. `accept` is merged; then `VERSION` + 1, the `changes/*.md` lines become the `## N` CHANGELOG section, and `vN` is tagged; every project picks it up on its next `dpcli update`. On `rework`, the next `dpcli update` in your project brings the arguments back so the fix can be reworked or dropped. Maintainers can always step in by hand. `metrics.py --write-budgets` only lowers `tools/budgets.json`; a justified raise is a hand edit explained in the PR.
+CI first merges current `main` into the PR (a conflict sends it back), then runs the tests and a budget check (size of agent prompts and code must not grow without a reason), then an AI reviewer posts `VERDICT: accept | rework | reject` with arguments. `accept` is merged; then `VERSION` + 1, the `changes/*.md` lines become the `## N` CHANGELOG section, and `vN` is tagged; every project picks it up on its next `dpcli update`. On `rework`, CI fixes its own-repo PRs; whatever CI can't (workflow files, forks, five rounds) is labelled `hub` and the maintainers finish, merge or reject it â€” the sender is never waited for. `dpcli update` in your project reports the outcome. `metrics.py --write-budgets` only lowers `tools/budgets.json`; a justified raise is a hand edit explained in the PR.
 
 ## Manual contributions
 

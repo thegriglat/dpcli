@@ -152,18 +152,18 @@ class ScopeCheck(unittest.TestCase):
         self.assertIn("PASS scope", out)
         self.assertIn("accepted", self.p.ok("log", tid))
 
-    def test_out_of_scope_fail(self):
+    def test_out_of_scope_warns(self):
         tid, tc = self.task("--scope", "src/")
         self.write(tc, "src/a.py")
         self.write(tc, "other/b.py")
         self.write(tc, "loose.txt", commit=False)
         code, out, _ = self.p.run("accept", tid)
-        self.assertEqual(code, 1, out)
-        self.assertIn("FAIL scope", out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN scope", out)
         self.assertIn("other/b.py", out)
         self.assertIn("loose.txt", out)
-        self.assertNotIn("src/a.py", out.split("FAIL scope")[1].splitlines()[0])
-        self.assertNotIn("accepted", self.p.ok("log", tid))
+        self.assertNotIn("src/a.py", out.split("WARN scope")[1].splitlines()[0])
+        self.assertIn("scope=WARN", self.p.ok("log", tid))
 
     def test_dont_touch_fail(self):
         tid, tc = self.task("--scope", "src/**", "--dont-touch", "src/api/")

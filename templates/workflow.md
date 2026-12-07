@@ -6,14 +6,14 @@ Journal, cards, branches, docs — only via `{{cli}}` (help: `{{cli}} <command> 
 
 ## Roles
 - **User** — decisions, forks, acceptance of the result.
-- **Main session** — plans, questions to the user as one list; a module: `{{cli}} module new <m> --area <subproject>` + one `dp-coordinator` (area — from the `areas` config key; if the developer did not name it, ask, don't guess); a module of 2–3 tasks — no coordinator, the main session briefs executors itself. User decisions — `{{cli}} decide <m> "…" --by user --why "…" --plan`, gate answers — `{{cli}} answer <Qn> "…"`, plan edits — `{{cli}} plan edit … --commit`. Branches: `{{cli}} sync <m>` (fresh module base into the module branch), delivery — `{{cli}} deliver <m>` (only after the user approves), other branches — `{{cli}} merge <branch> --into <target>`, `{{cli}} gc`. Push and releases — only on the user's command.
+- **Main session** — plans, questions to the user as one list; a module: `{{cli}} module new <m> --area <subproject>` + one `dp-coordinator` (area — from the `areas` config key; if the developer did not name it, ask, don't guess); a module of ≤ 5 tasks — no coordinator, the main session briefs executors itself. User decisions — `{{cli}} decide <m> "…" --by user --why "…" --plan`, gate answers — `{{cli}} answer <Qn> "…"`, plan edits — `{{cli}} plan edit … --commit`. Branches: `{{cli}} sync <m>` (fresh module base into the module branch), delivery — `{{cli}} deliver <m>` (only after the user approves), other branches — `{{cli}} merge <branch> --into <target>`, `{{cli}} gc`. Push and releases — only on the user's command.
 - **Module coordinator** (`dp-coordinator`) — contracts, task cards, launching executors, acceptance, gates. Does not write or review code.
 - **Executor** (`dpcli_role: executor`) — one task in its own copy and branch, within the card's bounds.
 - **Reviewer** (`dp-reviewer`) — fresh, empty context, one task; only reads and re-runs checks.
 
 ## Lifecycle
 1. Plan `{{plan_dir}}/<m>.md`: goal, user decisions, tasks with scope and acceptance, waves, stop conditions.
-2. Branch `{{module_branch}}` **from the module base** — the feature branch the main session is on (`module new` takes the current branch; another — `--from`); copy, coordinator; contracts before the first executor.
+2. Branch `{{module_branch}}` **from the module base** — the feature branch the main session is on (`module new` takes the current branch; another — `--from`); copy, coordinator; contracts before the tasks that share an interface.
 3. Waves: ≤ 4 executors at once; task → card → copy and branch `<m>/<ID>` from `{{module_branch}}` → acceptance (see "Acceptance").
 4. Gate (stop condition or a fork outside the plan): `{{cli}} decide <m> "question" --ask` → main session asks the user → `answer`.
 5. User check → on approval `{{cli}} deliver <m>`: one squash commit into the module base (`--into` — another branch); of the journal only `decisions.md` and `summary.md` go there; the full journal stays in `{{module_branch}}`. Don't develop the module branch after delivery. Feature branch into `{{main_branch}}` — only by the user's decision (usually an MR merged by a human); `deliver`/`merge` into `{{main_branch}}` — only with explicit `--into`.
@@ -28,7 +28,7 @@ Only these formats:
 | coordinator → reviewer | output of `{{cli}} task brief <ID> --review` as is |
 | executor → coordinator | one line: `<ID> reported` \| `<ID> blocked: <reason ≤15 words>` \| `<ID> contract: <what to change>` |
 | reviewer → coordinator | `<ID> review accept` \| `<ID> review rework <n issues>` |
-| coordinator → main | `<m>: <n> accepted, <n> in progress; gate Q<n>`, `<m>: wave <n> done` (main starts a fresh coordinator for the next wave) or `<m> done` |
+| coordinator → main | `<m>: <n> accepted, <n> in progress; gate Q<n>`, `<m>: wave <n> done` (long context: main starts a fresh coordinator) or `<m> done` |
 | main → user | free form, from `{{cli}} status` / `{{cli}} digest` |
 
 - Add nothing to `brief`: specifics go into the card (`{{cli}} task note <ID> "…"`). Missing information — ask in one line.
@@ -41,7 +41,7 @@ The coordinator writes it so the executor has nothing to search for:
 - interface contracts with versions (`--contract <name>@<version>`);
 - how to do it when not obvious — `task note` (files, functions, format, GPU/CPU lock, where data is).
 
-`task brief` refuses an incomplete card; `accept` checks that changed files are within `scope`.
+`task brief` refuses an incomplete card; `accept` fails on `dont_touch` and warns on files outside `scope`; a passing `accept --dry` on the same tree is reused (`--fresh` re-runs).
 
 ## Contracts
 `{{contracts_dir}}/<m>.md` — per interface: owner and consumers, the exact interface (signatures, fields, units, axes, types, behaviour on missing data, invariants), version.
@@ -62,11 +62,11 @@ The coordinator does not read the task's code, diffs or logs. Allowed: `status`,
 ## General rules
 - Refer to decisions by `Q<n>` or date `YYYY-MM-DD`, not by time: after delivery the timestamped journal is not in the branch.
 - Deterministic work — `{{cli}}` commands (`search`, `plan`, `docs`, `log`, `status`, `task`, `sync/merge`); no own grep/scripts over the journal, plans, docs. A command is missing — work around once and log feedback.
-- Correctness over "looks nice": parameters justified (domain, measurements, sources), numbers from measurements, results from reports; assumptions and limits go into the report.
+- Correct and finished — the whole feature, UI consistent with the product; parameters justified (domain, measurements, sources), numbers from measurements, results from reports; assumptions and limits go into the report.
 - Tools: files — Read (offset/limit), Edit, Write; not `sed -n`/`sed -i`/`cat >`/`python3 -` replacements. Bash runs programs: search — `rg`, files — `fd`, JSON — `jq`, structural search/rewrite of code — `ast-grep`; Python beyond one line — a script file (`uv run` / `python3 file.py`).
 - Tests — non-interactive. GPU — `{{cli}} lock gpu <name> -- <cmd>`, heavy CPU — `{{cli}} lock cpu …`.
 - Long runs (> 1–2 min) — `run_in_background` or `{{cli}} job start <name> <timeout> <cmd>` → `{{cli}} job wait <name>`. No `pgrep -f`/`pkill -f`; other processes — only by PID after `readlink /proc/PID/cwd`.
-- Don't open images unless appearance is the task; verify with numbers. Artifacts — in `artifacts_dir`, a subfolder per task.
+- UI work — check a screenshot of the result; otherwise verify with numbers. Artifacts — in `artifacts_dir`, a subfolder per task.
 - Commits — only your own files: `git add <paths> && git commit -m "…" -- <paths>`, with a `Claude-Session` line; no push. Never `git stash`: the stash is shared by all worktrees.
 - Don't change `.claude/` or CLAUDE.md unless that is the task.
 
@@ -84,9 +84,7 @@ The coordinator does not read the task's code, diffs or logs. Allowed: `status`,
 - Finished work — one line in `registry/findings.md` (module section): the conclusion with numbers and a `path#section` link.
 
 ## Agents and models
-Models are in the agents' frontmatter: sonnet; `dp-mechanic` (pattern replacements, runs, conflict-free merges) and `dp-status` — haiku. Hardest reviews — `dp-reviewer` with `model: opus`.
-
-Opus only if the design cannot be moved into the plan or a contract; on failure refine the card first.
+Models are in the agents' frontmatter: the main session's (`inherit`); `dp-mechanic` (pattern replacements, runs, conflict-free merges) and `dp-status` — haiku.
 
 ## Agent setup
 - dpcli agents — `.dpcli/agents/*.md` (Claude Code format + `dpcli_role: coordinator|executor|reviewer|status`, `dpcli_review: true|false`); `{{cli}} init` puts them into `.claude/agents/`.

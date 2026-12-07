@@ -171,7 +171,7 @@ class Gate(unittest.TestCase):
         c = self.bot(f"VERDICT: rework\n- Not reviewed: {decide.WORKFLOWS} since this branch")
         (branch, _), posted = self.run_gate(c)
         self.assertEqual(branch, "")
-        self.assertIn("author's turn", posted[0])
+        self.assertIn("needs the hub", posted[0])  # the hub finishes it (hub-triage), the author is not waited for
         with mock.patch.object(decide, "gh", lambda *a, **k: calls.append(a) or json.dumps(
                 {"state": "OPEN", "labels": [{"name": "rework"}, {"name": "nightly-simplify"}], "isCrossRepository": False,
                  "headRefName": "b", "comments": c})):
@@ -192,9 +192,12 @@ class Gate(unittest.TestCase):
             + self.bot("tests red")
         self.assertEqual(self.run_gate(c)[0], ("b", "VERDICT: rework\n- fix x\n\ntests red"))
 
-    def test_forks_and_accepted_are_left_alone(self):
+    def test_forks_go_to_the_hub_and_accepted_are_left_alone(self):
         c = self.bot("VERDICT: rework")
-        self.assertEqual(self.run_gate(c, cross=True)[0][0], "")
+        (branch, _), posted = self.run_gate(c, cross=True)
+        self.assertEqual(branch, "")
+        self.assertIn("needs the hub", posted[0])
+        self.assertEqual(self.run_gate(c + self.bot(posted[0]), cross=True)[1], [])  # said once
         self.assertEqual(self.run_gate(c, labels=())[0][0], "")
 
 
@@ -244,6 +247,13 @@ class CloseAfterMerge(unittest.TestCase):
         self.run_main(None, comments=[bot("VERDICT: rework\n- x"), bot("- item skipped\nVERDICT: accept was premature"),
                                       {"author": {"login": "eve"}, "body": "VERDICT: accept"}], merged=merged)
         self.assertEqual(merged, [])
+
+    def test_owner_verdict_counts(self):
+        merged = []
+        with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "own/dpcli"}):
+            self.run_main(None, comments=[{"author": {"login": "github-actions"}, "body": "VERDICT: rework\n- x"},
+                                          {"author": {"login": "own"}, "body": "VERDICT: accept\n- fixed by the hub"}], merged=merged)
+        self.assertTrue(merged)
 
     def test_closes_with_and_without_release(self):
         self.assertIn("released in v41", self.run_main("v41")[0][-1])

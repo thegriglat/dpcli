@@ -18,6 +18,8 @@ flowchart LR
 - v10–v17: fixes from the first project's ledger — 8 of 10 friction clusters closed (155 of 186 reports): truncated addenda, plan sections, shared report files, false scope failures, long accept, lock output, job names, `git stash` rule.
 - v18: agents read less — `task show` carries the "General rules" section (≈460 instead of ≈3300 tokens of the process description); a re-review looks only at the previous issues and what changed since; one coordinator per wave.
 
+- Quality and speed over prompt size: agents on the main session's model, "correct and finished" instead of "don't polish", passing checks reused, scope as a warning, fewer coordinator hand-offs, update check on every task start; the hub finishes PRs itself (CI rework, label `hub` + the hub-triage skill), senders are never waited for.
+
 ## Next (open frictions, by frequency)
 | Friction | Reports | Direction |
 |---|---|---|

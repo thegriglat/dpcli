@@ -351,9 +351,12 @@ class Init:
             raise DpError(".claude/settings.json: object expected")
         perm = f"Bash({self.cli} *)"
         allow = data.setdefault("permissions", {}).setdefault("allow", [])
-        hook = f"{self.cli} update --auto"
+        # fail open, from the project root: a session started in a subdirectory or a copy without .dpcli
+        hook = f'f="$CLAUDE_PROJECT_DIR/{self.cli}"; [ -f "$f" ] || exit 0; exec "$f" update --auto'
         starts = data.setdefault("hooks", {}).setdefault("SessionStart", [])
-        has_hook = any(hook in str(h.get("command", "")) for e in starts if isinstance(e, dict) for h in e.get("hooks") or [])
+        olds = [h for e in starts if isinstance(e, dict) for h in e.get("hooks") or []
+                if "update --auto" in str(h.get("command", "")) and h.get("command") != hook]
+        has_hook = any(h.get("command") == hook for e in starts if isinstance(e, dict) for h in e.get("hooks") or [])
         # fail open: without the script (a copy without the submodule) python would exit 2 = "blocked" for every call
         def script(name):
             return (f'f="$CLAUDE_PROJECT_DIR/{relp(DIST / "hooks" / name, self.root)}"; '
@@ -370,7 +373,10 @@ class Init:
             return
         if perm not in allow:
             allow.append(perm)
-        if not has_hook:
+        if olds:  # the old relative form: rewritten in place
+            for h in olds:
+                h["command"] = hook
+        elif not has_hook:
             starts.append({"hooks": [{"type": "command", "command": hook}]})
         if old_guard:  # its blocks cost a round each, and Edit needs a full Read: sed -i was the cheaper edit
             data["hooks"]["PreToolUse"] = [e for e in data["hooks"]["PreToolUse"] if "bash_guard.py" not in str(e)]

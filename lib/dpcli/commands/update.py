@@ -1,5 +1,7 @@
 """update: move the .dpcli submodule to the latest release tag, re-render with the project layer, commit the pointer;
 report what happened to this project's PRs/issues at the dpcli hub."""
+import argparse
+import contextlib
 import datetime as dt
 import json
 import re
@@ -8,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from .. import VERSION, config, gitx, reexec
+from .. import VERSION, config, gitx
 from ..util import CLI, append_jsonl, lang_commit, now, read_json, short, write_json
 from .contribute import outbox
 from .feedback import ledger, ledger_path
@@ -29,6 +31,12 @@ def pin_file():
 
 def stamp_file():
     return config.expand("~/.cache/dpcli/{project}/update.stamp")
+
+
+def dist_dir(root):
+    """The main copy's .dpcli, never the running distribution: a task copy runs its own checkout, and a dpcli run
+    from elsewhere (the hub checkout itself) must not be switched to a release tag."""
+    return root / ".dpcli"
 
 
 def tag_num(t):
@@ -65,12 +73,20 @@ def cmd_update(a):
         print("\n".join(lines))
 
 
+def auto():
+    """Hourly check on task and module start: executors are subagents (no SessionStart hook), sessions run for hours.
+    Lines go to stderr; a failure never stops the command."""
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            cmd_update(argparse.Namespace(pin=None, unpin=False, auto=True, prs_only=False, check=False))
+    except Exception as e:  # noqa: BLE001 — the update is a side job of the command
+        print(f"update: {short(str(e), 120)}", file=sys.stderr)
+
+
 def update_dist(a):
-    root, mw = gitx.toplevel(), gitx.main_worktree()
-    if mw and root.resolve() != mw.resolve():
-        return [] if a.auto else ["update: only in the main copy (task copies re-exec it)"]
-    dist = reexec.DIST_DIR
-    if run("git", "rev-parse", "--show-toplevel", cwd=dist).stdout.strip() != str(dist):
+    root = gitx.main_worktree() or gitx.toplevel()  # from a task copy too: it re-execs the main copy's dpcli
+    dist = dist_dir(root)
+    if not dist.is_dir() or run("git", "rev-parse", "--show-toplevel", cwd=dist).stdout.strip() != str(dist):
         return ["update: .dpcli is not a git submodule — reinstall with install.sh"]
     if run("git", "status", "--porcelain", cwd=dist).stdout.strip():
         return ["update: skipped — uncommitted changes in .dpcli (commit them on improve/* or revert)"]
@@ -90,12 +106,12 @@ def update_dist(a):
     if not cand or cand[-1] < VERSION or (cand[-1] == VERSION and on_tag):
         if not a.check and not br and on_tag:
             run("git", "checkout", "-q", "-B", "main", cwd=dist)  # the release as branch main, not a detached tag
-        if not a.check and run(sys.executable, str(reexec.entry()), "init", "--check", cwd=root).returncode:
+        if not a.check and run(sys.executable, str(dist / "dpcli"), "init", "--check", cwd=root).returncode:
             # the version is current but .claude/ is not (dpcli changed in place, or init never ran): re-render
             h, err = render_and_commit(root, f"dpcli v{VERSION}")
             if err:
                 return [f"dpcli v{VERSION}: .claude is stale and init failed — fix and run {CLI} init: {err}"]
-            if run(sys.executable, str(reexec.entry()), "init", "--check", cwd=root).returncode:
+            if run(sys.executable, str(dist / "dpcli"), "init", "--check", cwd=root).returncode:
                 return [f"dpcli v{VERSION}: .claude stays stale after init (edited by hand?) — see {CLI} init --check"]
             return [f"dpcli v{VERSION}: .claude re-rendered" + committed(h)]
         return [f"dpcli v{VERSION} is up to date" + (f" (pinned v{pin})" if pin else "")] if not a.auto else []
@@ -128,7 +144,7 @@ def render_and_commit(root, msg):
     extra = [str(wf.relative_to(root.resolve()))] if root.resolve() in wf.parents else []  # outside the repo: not ours to commit
     status = lambda paths: [l[3:] for l in run("git", "status", "--porcelain", "--", *paths, cwd=root).stdout.splitlines()]  # noqa: E731
     own = status([p for p in GENERATED + extra if p != ".dpcli" and (root / p).exists()])  # .dpcli: the checkout just made
-    r = run(sys.executable, str(reexec.entry()), "init", cwd=root)
+    r = run(sys.executable, str(dist_dir(root) / "dpcli"), "init", cwd=root)
     if r.returncode:
         return "", short((r.stderr or r.stdout).strip(), 200) or f"exit {r.returncode}"
     paths = [p for p in GENERATED + extra if (root / p).exists()]
@@ -176,13 +192,15 @@ def check_prs():
             out.append(f"{tag} rejected → {fid}: {why or 'see the PR'} — drop it or solve in .dpcli-local/ (harness-retro)")
         elif "rework" in labels and c["status"] != "rework":
             append_jsonl(ledger_path(), {"t": now(), "id": fid, "kind": "rework", "why": why})
-            out.append(f"{tag} rework → {fid}: {why or 'see the review'} — CI reworks own-repo PRs; else: .dpcli to its improve/{fid}-* branch, fix, {CLI} contribute {fid}")
+            out.append(f"{tag} rework → {fid}: {why or 'see the review'} — the hub finishes or rejects it, nothing to do here")
     return out
 
 
 def drop_branches(fid):
     """The PR is merged: its local improve/<fid>-* branch is done (-D: a squash merge is not an ancestor)."""
-    dist = reexec.DIST_DIR
+    dist = dist_dir(gitx.main_worktree() or gitx.toplevel())
+    if not dist.is_dir():
+        return
     for b in run("git", "for-each-ref", "--format=%(refname:short)", f"refs/heads/improve/{fid}-*", cwd=dist).stdout.split():
         if b == run("git", "branch", "--show-current", cwd=dist).stdout.strip():
             if run("git", "status", "--porcelain", cwd=dist).stdout.strip():

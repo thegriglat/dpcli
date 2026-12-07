@@ -142,3 +142,17 @@ class Hook(unittest.TestCase):
         st = json.loads((p.root / ".claude" / "settings.json").read_text())
         cmds = [h["command"] for e in st["hooks"]["SessionStart"] for h in e["hooks"]]
         self.assertEqual(sum("update --auto" in c for c in cmds), 1)
+
+    def test_update_hook_is_fail_open_and_old_one_replaced(self):
+        # relative ".dpcli/dpcli update --auto" broke in a session started outside the root or a copy without .dpcli
+        p = Project()
+        self.addCleanup(p.cleanup)
+        (p.root / ".claude").mkdir()
+        (p.root / ".claude" / "settings.json").write_text(json.dumps(
+            {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": ".dpcli/dpcli update --auto"}]}]}}))
+        p.ok("init")
+        st = json.loads((p.root / ".claude" / "settings.json").read_text())
+        cmds = [h["command"] for e in st["hooks"]["SessionStart"] for h in e["hooks"]]
+        self.assertEqual(sum("update --auto" in c for c in cmds), 1, cmds)
+        self.assertIn("$CLAUDE_PROJECT_DIR", cmds[0])
+        self.assertIn("exit 0", cmds[0])

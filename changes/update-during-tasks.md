@@ -1,0 +1,1 @@
+- update: the hourly auto check also runs on `task new` and `module new` (executors are subagents with no SessionStart hook), works from a task copy on the main copy's `.dpcli` instead of skipping silently, and the SessionStart hook is fail-open from `$CLAUDE_PROJECT_DIR` (`init` rewrites the old relative one); a PR in rework is the hub's to finish, not the sender's.

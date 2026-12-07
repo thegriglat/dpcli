@@ -36,7 +36,7 @@ Multi-agent coding falls apart in predictable ways: agents retell each other's c
 | Problem | dpcli |
 |---|---|
 | Context bloat between agents | A message protocol of one-line IDs; details are read from the journal on demand |
-| Agents wander outside the task | Task cards with `scope` / `dont_touch`; `accept` fails on out-of-scope changes |
+| Agents wander outside the task | Task cards with `scope` / `dont_touch`; `accept` fails on `dont_touch` edits and lists out-of-scope ones |
 | "Done" that isn't | Executable acceptance checks with thresholds; risk-based fresh-context review |
 | Agents trample each other | One git worktree and branch per task; locks for CPU/GPU-heavy runs |
 | Same frictions every week | Agents log frictions as they work; dpcli clusters them, fixes ship as PRs to this repo, every project gets them on update |

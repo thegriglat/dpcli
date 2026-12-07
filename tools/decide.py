@@ -34,7 +34,9 @@ def label(pr, add, remove=()):
 def is_verdict(c, prefixes=("VERDICT:",)):
     """The reviewer bot's own verdict comment: anyone (the PR author too) can write "VERDICT: accept", and the
     rework bot's report may quote it mid-text; only a bot comment that starts with it counts."""
-    return (c.get("author") or {}).get("login") in REVIEWERS and c.get("body", "").startswith(prefixes)
+    owner = os.environ.get("GITHUB_REPOSITORY", "").split("/")[0]  # the hub's maintainer decides too (hub-triage)
+    login = (c.get("author") or {}).get("login")
+    return (login in REVIEWERS or bool(owner) and login == owner) and c.get("body", "").startswith(prefixes)
 
 
 def tests_state(pr, sha=None, timeout=1800):
@@ -166,9 +168,12 @@ def gate(pr):
     (the token can push; its authors have write access) and under MAX_ROUNDS.
     -> (branch to rework or "", the reviewer's comments from its last verdict on: the only input of the rework agent)"""
     info = json.loads(gh("pr", "view", pr, "--json", "state,labels,isCrossRepository,headRefName,comments"))
-    if info["state"] != "OPEN" or "rework" not in {x["name"] for x in info["labels"]} or info["isCrossRepository"]:
+    if info["state"] != "OPEN" or "rework" not in {x["name"] for x in info["labels"]}:
         return "", ""
     bot = [c["body"] for c in info["comments"] if (c.get("author") or {}).get("login") in REVIEWERS]
+    if info["isCrossRepository"]:  # its code never runs next to the secrets: the maintainer finishes it (hub-triage)
+        to_hub(pr, bot, "a fork")
+        return "", ""
     rounds = sum(b.startswith(ROUND) for b in bot)  # own marks: any way into `rework` (red tests, failed merge) counts
     last = max((i for i, b in enumerate(bot) if b.startswith("VERDICT:")), default=0)
     review = "\n\n".join(bot[last:])
@@ -177,11 +182,19 @@ def gate(pr):
         # CI-made PRs have no author to wait for: nightly starts afresh from main; an issue's stays open for a human
         if "nightly-simplify" in {x["name"] for x in info["labels"]} or info["headRefName"].startswith("issue/"):
             gh("pr", "close", pr, "--comment", f"{STOP} ({why}): closed, CI-made.")
-        elif not any(b.startswith(STOP) for b in bot):
-            gh("pr", "comment", pr, "--body", f"{STOP} ({why}): the author's turn.")
+        else:
+            to_hub(pr, bot, why)
         return "", ""
     gh("pr", "comment", pr, "--body", f"{ROUND} {rounds + 1}/{MAX_ROUNDS}.")
     return info["headRefName"], review
+
+
+def to_hub(pr, bot, why):
+    """The sender is not waited for: label `hub`, said once; the maintainer fixes, merges or rejects (hub-triage)."""
+    if not any(b.startswith(STOP) for b in bot):
+        gh("label", "create", "hub", "--color", "5319E7", check=False)
+        gh("pr", "edit", pr, "--add-label", "hub", check=False)
+        gh("pr", "comment", pr, "--body", f"{STOP} ({why}): needs the hub — a maintainer fixes, merges or rejects it.")
 
 
 def stuck(now=None, quiet=5400, give_up=86400):

@@ -7,7 +7,7 @@ description: "Start a task (a plan item) by the {{project}} module coordinator �
 
 Argument: a task from the module plan (`<ID>` or a section).
 
-1. **Contracts.** `{{cli}} plan <m> <section>` — scope, files, acceptance, dependencies. Interfaces — `{{cli}} plan <m> --contracts <name>`: no contract for a new interface — describe it first (version, contract test). A dependency is not ready and there is no stub data — don't start.
+1. **Contracts.** `{{cli}} plan <m> <section>` — scope, files, acceptance, dependencies. Interfaces — `{{cli}} plan <m> --contracts <name>`: a new interface shared with a parallel task or module — describe it first (version, contract test). A dependency is not ready and there is no stub data — don't start.
 2. **Card** (creates the copy and branch `<m>/<ID>` from `{{module_branch}}`):
    ```
    {{cli}} task new <m> [ID] --type <type> --title "…" --goal "1–2 sentences" --plan-ref "<section>" \

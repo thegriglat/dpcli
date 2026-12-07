@@ -139,7 +139,7 @@ dpcli definitions live in `.dpcli/agents/*.md`: the Claude Code agent format (fr
 - `dpcli_role`: `coordinator` | `executor` | `reviewer` | `status`;
 - `dpcli_review`: `true` | `false` — whether a reviewer is needed after acceptance PASS (for executors).
 
-Shipped: `dp-coordinator` (opus), `dp-engineer`, `dp-researcher`, `dp-writer` (sonnet), `dp-mechanic` (haiku), `dp-reviewer` (opus), `dp-status` (haiku). Agent texts are short; common rules live only in the process description, agents refer to it.
+Shipped: `dp-coordinator`, `dp-engineer`, `dp-researcher`, `dp-writer`, `dp-reviewer` (`inherit` — the main session's model), `dp-mechanic`, `dp-status` (haiku). Agent texts are short; common rules live only in the process description, agents refer to it.
 
 `init` fills in the placeholders `{{cli}}`, `{{workflow}}`, `{{plan_dir}}`, `{{contracts_dir}}`, `{{docs_dir}}`, `{{main_branch}}`, `{{module_branch}}`, `{{project}}` and puts the result in `.claude/agents/`. `init` does not touch project agents: a same-named file in `.claude/agents/` is skipped.
 
@@ -150,7 +150,7 @@ roles:
   my-designer: {role: executor, review: true}
 ```
 
-**Models.** Executors — sonnet (mechanical work — haiku): with a clear card (goal, scope, dont_touch, checks with thresholds, contracts) that is enough. Opus — only if the task needs design that cannot be moved into the plan or a contract.
+**Models.** Agents run the main session's model (`model: inherit`), mechanical work — haiku: a weaker model gave visibly simpler features and UI than the same model working alone. Another model — an own agent in `.dpcli-local/agents/`.
 
 ## Message protocol
 
@@ -286,7 +286,7 @@ Commands run via `bash -c` in the task's copy (if there is one; `--here` — in 
 
 `accept` prints a `PASS/FAIL name value` table, with the log path (`checks.log_dir/<ID>/`) for FAIL. All PASS → event `accepted`, otherwise `checked` with the result. For types with `dpcli_review: true`, PASS → `checked` (awaits review; `--no-review` — `accepted` right away; `--here` after a merge does not wait for review). `--dry` — trial run without an event; `--only` — one check (a summary of all at the end); `--bg` — via `job` (long checks), wait with `.dpcli/dpcli job wait dp-accept-<ID> <sec>`.
 
-The `scope` row in the table is a deterministic boundary check: files changed in the task branch relative to `base` (`git diff --name-only base...HEAD` + uncommitted) must fall within `scope` and must not fall within `dont_touch` (an entry is a glob or a file/directory prefix; the path may contain spaces: it is taken whole if the explanation is separated by ` — `, ` - `, ` (` or `: `, or the path is in backticks; without an explanation the whole line and the first word both work). A violation is FAIL with a list of files (up to 10). Empty `scope` or a copy not on the task branch — `SKIP`. The module journal (`<plan_dir>/<module>/`, including the report), `checks.log_dir` and `gc.ignore_*` do not count as violations.
+The `scope` row in the table is a deterministic boundary check: files changed in the task branch relative to `base` (`git diff --name-only base...HEAD` + uncommitted) must fall within `scope` and must not fall within `dont_touch` (an entry is a glob or a file/directory prefix; the path may contain spaces: it is taken whole if the explanation is separated by ` — `, ` - `, ` (` or `: `, or the path is in backticks; without an explanation the whole line and the first word both work). A file in `dont_touch` is FAIL; a file outside `scope` is `WARN` (accept still passes, the files go into the event note), with a list of files (up to 10). Empty `scope` or a copy not on the task branch — `SKIP`. The module journal (`<plan_dir>/<module>/`, including the report), `checks.log_dir` and `gc.ignore_*` do not count as violations.
 
 Report (`report --template`): `status` (done|partial|blocked|failed), `summary`, `commits[]`, `checks[{name, value, pass}]`, `not_done[]`, `questions[]`, `images[]`, `how_to_check`, `uncertain`, `dp_feedback`, plus the card's `report_extra` keys. An invalid report is not saved; the error says what is wrong.
 

@@ -18,6 +18,8 @@ CARD_TEMPLATE = {
 
 
 def cmd_task_new(a):
+    from .update import auto
+    auto()
     home = module_home(a.module)
     if not a.id:
         code = (read_json(home / "module.json") or {}).get("code")

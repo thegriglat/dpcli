@@ -28,7 +28,8 @@ class MainCopyReview(unittest.TestCase):
         self.assertIn("PASS scope", out)
         (self.p.root / "other.py").write_text("x")
         code, out, _ = self.p.run("accept", "AA-1", "--here", "--dry")
-        self.assertEqual(code, 1, out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN scope", out)
         self.assertIn("other.py", out)
 
     def test_logs_named_by_check(self):

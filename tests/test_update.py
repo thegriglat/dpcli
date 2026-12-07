@@ -7,7 +7,7 @@ import shutil
 import stat
 import unittest
 
-from helpers import Project, git
+from helpers import Project, git, run
 
 FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
@@ -187,6 +187,23 @@ class Update(unittest.TestCase):
         self.p.ok("update", "--auto", env=self.env)
         self.assertEqual(self.head_version(), self.v0 + 1)
 
+    def test_task_copy_and_task_new_update_the_main_copy(self):
+        # executors are subagents (no SessionStart) working in task copies: the check must still reach the main copy
+        def hour_later():
+            for st in (self.p.tmp / "home" / ".cache" / "dpcli").glob("*/update.stamp"):
+                os.utime(st, (st.stat().st_mtime - 3601,) * 2)
+        self.p.ok("module", "new", "aa", "--code", "AA", env=self.env)  # its own check stamps the hour
+        mc = self.p.copies / "proj" / "aa"
+        hour_later()
+        self.release(self.v0 + 1)
+        self.p.ok("update", "--auto", cwd=mc, env=self.env)
+        self.assertEqual(self.head_version(), self.v0 + 1)
+        self.assertEqual(git("status", "--porcelain", "--", ".dpcli", cwd=self.p.root), "")
+        hour_later()
+        self.release(self.v0 + 2, "SECOND")
+        self.p.ok("task", "new", "aa", "--type", "dp-writer", "--title", "T", "--check", "c", "true", "exit=0", cwd=mc, env=self.env)
+        self.assertEqual(self.head_version(), self.v0 + 2)
+
     def test_own_pr_merged_marks_fixed_and_rework_reported(self):
         self.p.ok("module", "init", "web", "--code", "WB")
         self.p.ok("feedback", "new", "Slow accept", "--match", "accept", "--scope", "dpcli")
@@ -228,6 +245,31 @@ class Update(unittest.TestCase):
         self.assertRegex(listed, r"F-1 .*fixed")
         self.assertRegex(listed, r"F-2 .*rework")
         self.assertIn("issues/4 rejected → F-4: belongs in .dpcli-local", out)  # not planned is not fixed
+
+
+
+class NotInstalled(unittest.TestCase):
+    def test_never_touches_a_distribution_outside_the_projects_dpcli(self):
+        # CI: a test project without .dpcli ran the hub checkout itself; task new's auto update fetched the hub's
+        # tags and checked out the last release over it — every later test ran old code
+        p = Project()
+        self.addCleanup(p.cleanup)
+        dist = p.tmp / "dist"
+        shutil.move(p.root / ".dpcli", dist)  # the project has no .dpcli of its own
+        git("init", "-q", "-b", "main", cwd=dist)
+        git("add", "-A", cwd=dist)
+        git("commit", "-q", "-m", "release", cwd=dist)
+        v = int(re.search(r"VERSION = (\d+)", (dist / "lib/dpcli/__init__.py").read_text())[1])
+        git("tag", f"v{v}", cwd=dist)
+        git("commit", "-q", "--allow-empty", "-m", "work in progress", cwd=dist)
+        git("clone", "-q", "--bare", str(dist), str(p.tmp / "origin.git"), cwd=p.tmp)
+        git("remote", "add", "origin", str(p.tmp / "origin.git"), cwd=dist)
+        head = git("rev-parse", "HEAD", cwd=dist)
+        code, out, err = run(dist / "dpcli", "update", cwd=p.root, env=p.env())
+        self.assertIn("not a git submodule", out + err)
+        run(dist / "dpcli", "module", "new", "aa", "--code", "AA", cwd=p.root, env=p.env())
+        self.assertEqual(git("rev-parse", "HEAD", cwd=dist), head)
+        self.assertEqual(git("branch", "--show-current", cwd=dist), "main")
 
 
 if __name__ == "__main__":
