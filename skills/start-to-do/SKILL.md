@@ -16,7 +16,7 @@ Argument: a task from the module plan (`<ID>` or a section).
    ```
    How to do it when not obvious (files, functions, format, GPU/CPU lock, where data is) — `{{cli}} task note <ID> "…"`. The executor must not need to search for anything.
 3. **Assignment.** `{{cli}} task brief <ID>` — a refusal means the card is incomplete: fill it in (`task set`/`task note`).
-4. **Launch.** An agent of the card's type (`--type`), the message — the `brief` output as is, nothing added. Model — the table in {{workflow}}, "Agents and models".
+4. **Launch.** An agent of the card's type (`--type`), the message — the `brief` output as is, nothing added.
 5. **Journal.** `{{cli}} event <ID> started`.
 
 | Work | Type |

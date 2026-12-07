@@ -83,9 +83,6 @@ The coordinator does not read the task's code, diffs or logs. Allowed: `status`,
 - Document size ≤ `docs.max_kb`: larger — split into section files or move data out; before commit — `{{cli}} docs check`, registries — `{{cli}} docs index`.
 - Finished work — one line in `registry/findings.md` (module section): the conclusion with numbers and a `path#section` link.
 
-## Agents and models
-Models are in the agents' frontmatter: the main session's (`inherit`); `dp-mechanic` (pattern replacements, runs, conflict-free merges) and `dp-status` — haiku.
-
 ## Agent setup
 - dpcli agents — `.dpcli/agents/*.md` (Claude Code format + `dpcli_role: coordinator|executor|reviewer|status`, `dpcli_review: true|false`); `{{cli}} init` puts them into `.claude/agents/`.
 - Project changes live in the project layer `.dpcli-local/` (see its README), never in `.dpcli/` — the distribution is replaced on update: `agents/<name>.append.md` adds to a dpcli agent, `agents/<name>.md` is an own agent, `skills/<name>/`, `workflow.md` (project rules), `claude-md.md`. Then `{{cli}} init`.
