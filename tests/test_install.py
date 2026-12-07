@@ -48,6 +48,8 @@ class Install(unittest.TestCase):
         self.assertIn("in Russian", (r / ".claude" / "dpcli-workflow.md").read_text())
         self.assertIn("update --auto", (r / ".claude" / "settings.json").read_text())
         self.assertIn("commit: git add", out)
+        self.install()  # rerun with --yes and no --lang: the configured languages stay
+        self.assertRegex((r / "dpcli.yml").read_text(), r"language:\n  text: ru\n  commits: en")
 
     def test_vendored_copy_migrates_own_agent_and_rerun_is_idempotent(self):
         (self.p.root / ".dpcli" / "agents" / "dp-dba.md").write_text(

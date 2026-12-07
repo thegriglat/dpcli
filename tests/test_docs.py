@@ -54,6 +54,25 @@ class Docs(unittest.TestCase):
         self.p.ok("docs", "index")  # не перезаписывает
         self.assertIn("вывод", self.p.ok("docs", "findings"))
 
+    def test_split_findings_without_frontmatter_and_not_generated(self):
+        self.p.ok("docs", "index")
+        reg = self.p.root / "docs" / "registry"
+        (reg / "auth-findings.md").write_text("## auth\n- f2\n", encoding="utf-8")  # crashed: fm is None
+        self.assertIn("[auth] f2", self.p.ok("docs", "findings"))
+        self.p.ok("docs", "init")
+        self.assertNotIn("generated", (reg / "auth-findings.md").read_text(encoding="utf-8"))  # hand-written: size limit applies
+        self.assertIn("generated", (reg / "research.md").read_text(encoding="utf-8"))
+
+    def test_check_survives_bad_related_and_decodes_links(self):
+        d = self.p.root / "docs"
+        (d / "my file.md").write_text(A.replace("см. [b](b.md)", ""), encoding="utf-8")
+        (d / "c.md").write_text(A.replace("[b](b.md)", "[s](my%20file.md)").replace("module: core", "module: core\nrelated: [1]"),
+                                encoding="utf-8")
+        code, out, err = self.p.run("docs", "check")
+        self.assertNotIn("Traceback", err)
+        self.assertIn("related item 1 is not a path", out)
+        self.assertNotIn("broken link", out)
+
     def test_no_status_message(self):
         (self.p.root / "docs" / "c.md").write_text('---\ntype: guide\nsummary: "s"\n---\n# C\n', encoding="utf-8")
         code, out, _ = self.p.run("docs", "check")

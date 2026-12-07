@@ -97,7 +97,7 @@ flowchart LR
 
 1. Agents log frictions as one line while they work.
 2. `dpcli feedback` clusters them; project-specific fixes go into the project's `.dpcli-local/`, dpcli-level fixes become a pull request here via `dpcli contribute` (or a `+1` on an existing one).
-3. CI runs the tests and size budgets, an AI reviewer accepts, asks for rework, or rejects with arguments.
+3. CI runs the tests and size budgets, an AI reviewer accepts, asks for rework, or rejects with arguments; an accepted PR from a fork waits for a maintainer to merge it.
 4. On session start `dpcli update` pulls the new version into every project — and tells each node what happened to its own PRs.
 5. A nightly job measures how heavy dpcli got and opens a PR that makes it smaller.
 

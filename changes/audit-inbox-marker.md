@@ -1,0 +1,1 @@
+- inbox: the read marker counts journal records instead of storing a time, so a note or decision written in the same second as a read is no longer skipped (`inbox <ID>`) or shown twice (`inbox <module>`); old markers still work.

@@ -40,6 +40,8 @@ jobs:
           # branch (the workflow token may not); never given to the rework job, whose push carries agent-written code
           PUSH_TOKEN: ${{ secrets.DPCLI_PUSH_TOKEN }}
         run: python3 tools/sync.py "$PR"
+      - name: record the head the reviewer will see (decide merges only this commit)
+        run: echo "REVIEWED_SHA=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)" >> "$GITHUB_ENV"
       - name: approve the test run held after sync's push
         run: python3 tools/decide.py --approve "$PR" || true  # best effort: decide.main approves again after the review
       - name: AI review

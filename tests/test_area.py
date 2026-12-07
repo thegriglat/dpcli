@@ -46,7 +46,7 @@ class Why(unittest.TestCase):
     def test_source_only_becomes_approved(self):
         for w in ("", "ответ пользователя 2026-10-09", "указание пользователя", "ответ на вопрос", "сообщения пользователя",
                   "уточнение пользователя 2026-10-06", "приёмка 2026-10-07"):
-            self.assertEqual(deliver.why_of({"by": "user", "why": w}), deliver.APPROVED, w)
+            self.assertEqual(deliver.why_of({"by": "user", "why": w}), deliver.approved(), w)
 
     def test_real_reason_kept(self):
         for w in ("уточнение пользователя 2026-10-06: Todo Tree у всех", "постановка задачи CU-12487v2f0pu", "так проще"):
@@ -256,6 +256,9 @@ class FeatureBase(DeliverBase):
         with self.assertRaises(DpError) as e:  # в main — только явным --into main
             guard_main("main", False)
         self.assertIn("explicit --into main", str(e.exception))
+        with self.assertRaises(DpError) as e:  # merge, like deliver: a module from feat does not go into main
+            branches.cmd_merge(argparse.Namespace(branch="feature/pay", **{**merge, "into": "main"}))
+        self.assertIn("only via a feature-branch MR", str(e.exception))
 
     def test_module_new_from_current_branch(self):
         from dpcli.commands import branches

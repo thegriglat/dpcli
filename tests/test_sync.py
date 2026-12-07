@@ -203,23 +203,47 @@ class CloseAfterMerge(unittest.TestCase):
 
     state = "OPEN"
 
-    def run_main(self, tag):
+    def run_main(self, tag, comments=None, cross=False, merged=None):
         calls = []
 
         def gh(*a, **k):
             calls.append(a)
-            if "comments" in a:
-                return json.dumps({"comments": [{"author": {"login": "github-actions"}, "body": "VERDICT: accept"}]})
+            if "comments,isCrossRepository" in a:
+                return json.dumps({"isCrossRepository": cross, "comments": comments if comments is not None
+                                   else [{"author": {"login": "github-actions"}, "body": "VERDICT: accept"}]})
             if "closingIssuesReferences" in a:
                 return json.dumps({"closingIssuesReferences": [{"number": 5}]})
             if a[:2] == ("issue", "view"):
                 return self.state
             return ""
-        with mock.patch.object(decide, "gh", gh), mock.patch.object(decide, "approve", lambda pr: []), \
-                mock.patch.object(decide, "tests_state", lambda pr: "success"), mock.patch.object(decide, "release", lambda: tag), \
-                mock.patch.object(decide.subprocess, "run", lambda *a, **k: mock.Mock(returncode=0, stdout="", stderr="")):
-            decide.main("7")
+        def run(cmd, *a, **k):
+            if merged is not None and cmd[:3] == ["gh", "pr", "merge"]:
+                merged.append(cmd)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(decide, "gh", gh), mock.patch.object(decide, "approve", lambda pr, sha=None: []), \
+                mock.patch.object(decide, "tests_state", lambda pr, sha=None: "success"), mock.patch.object(decide, "release", lambda: tag), \
+                mock.patch.object(decide, "bump", lambda pr: None), mock.patch.object(decide.subprocess, "run", run):
+            decide.main("7", "abc1234def")
+        self.calls = calls
         return [a for a in calls if a[:2] == ("issue", "close")]
+
+    def test_merges_only_the_reviewed_head(self):
+        merged = []
+        self.run_main(None, merged=merged)
+        self.assertEqual(merged[0][-2:], ["--match-head-commit", "abc1234def"])  # a later push fails the merge
+
+    def test_fork_waits_for_a_maintainer(self):
+        merged = []
+        self.run_main(None, cross=True, merged=merged)
+        self.assertEqual(merged, [])
+        self.assertTrue(any("accepted" in a for a in self.calls if a[:2] == ("pr", "edit")))
+
+    def test_quoted_verdict_is_not_a_verdict(self):
+        merged = []
+        bot = lambda b: {"author": {"login": "github-actions"}, "body": b}  # noqa: E731
+        self.run_main(None, comments=[bot("VERDICT: rework\n- x"), bot("- item skipped\nVERDICT: accept was premature"),
+                                      {"author": {"login": "eve"}, "body": "VERDICT: accept"}], merged=merged)
+        self.assertEqual(merged, [])
 
     def test_closes_with_and_without_release(self):
         self.assertIn("released in v41", self.run_main("v41")[0][-1])

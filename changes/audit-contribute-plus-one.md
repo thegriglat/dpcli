@@ -1,0 +1,1 @@
+- contribute: a fix next to a similar open PR is sent as its own PR (`Related: #n`), not a +1; the +1 recorded the other PR and its merge deleted the unsent fix branch.

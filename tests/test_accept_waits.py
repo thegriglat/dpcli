@@ -37,6 +37,17 @@ class AcceptWithoutWaits(unittest.TestCase):
         self.p.ok("task", "set", "AA-1", "--check", name, "true", "exit=0")
         self.assertIn("PASS", self.p.ok("accept", "AA-1", "--dry", "--fg", "--only", name))
 
+    def test_timed_out_check_leaves_no_processes_and_keeps_its_output(self):
+        # only bash was killed: a server or test runner it started ran on; the log lost where it hung
+        self.p.ok("task", "set", "AA-1", "--check", "hang", "echo started; sleep 37.25 & wait", "exit=0",
+                  "--check-timeout", "hang", "1")
+        self.assertEqual(self.p.run("accept", "AA-1", "--dry", "--fg", "--only", "hang")[0], 1)
+        left = subprocess.run(["pgrep", "-x", "-f", "sleep 37.25"], capture_output=True, text=True).stdout.split()
+        for pid in left:
+            subprocess.run(["kill", pid])
+        self.assertEqual(left, [])
+        self.assertIn("started", (self.p.root / "build" / "dpcli" / "AA-1" / "hang.log").read_text())
+
     def test_check_does_not_read_agent_stdin(self):
         # a formatter run without files waited on stdin the agent keeps open, until the check timeout
         self.p.ok("task", "set", "AA-1", "--check", "slow", "cat", "exit=0", "--check-timeout", "slow", "5")

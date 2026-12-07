@@ -31,14 +31,20 @@ def label(pr, add, remove=()):
     gh(*args, check=False)
 
 
-def tests_state(pr, timeout=1800):
+def is_verdict(c, prefixes=("VERDICT:",)):
+    """The reviewer bot's own verdict comment: anyone (the PR author too) can write "VERDICT: accept", and the
+    rework bot's report may quote it mid-text; only a bot comment that starts with it counts."""
+    return (c.get("author") or {}).get("login") in REVIEWERS and c.get("body", "").startswith(prefixes)
+
+
+def tests_state(pr, sha=None, timeout=1800):
     """success | failure | missing: latest `test` run on the PR head commit, whatever started it
     (pull_request, or workflow_dispatch for PRs opened by workflows — those are not PR checks).
     Runs waiting for approval (first-time contributors) are approved: `test` runs on pull_request
     without secrets and with a read-only token (owner's decision: fully automatic hub)."""
     t0 = time.time()
     while True:
-        runs = approve(pr)
+        runs = approve(pr, sha)
         done = [r for r in runs if r["status"] == "completed" and r.get("conclusion") != "action_required"]
         if done:
             return "success" if done[0]["conclusion"] == "success" else "failure"
@@ -47,10 +53,14 @@ def tests_state(pr, timeout=1800):
         time.sleep(30)
 
 
-def approve(pr):
-    """Approves `test` runs on the PR head waiting for approval (first-time contributors, and pushes or PRs made by
-    this bot's token — GitHub holds those too) -> the runs."""
-    sha = json.loads(gh("pr", "view", pr, "--json", "headRefOid"))["headRefOid"]
+def head(pr):
+    return json.loads(gh("pr", "view", pr, "--json", "headRefOid"))["headRefOid"]
+
+
+def approve(pr, sha=None):
+    """Approves `test` runs on the PR head (or commit sha) waiting for approval (first-time contributors, and pushes or
+    PRs made by this bot's token — GitHub holds those too) -> the runs."""
+    sha = sha or head(pr)
     runs = json.loads(gh("run", "list", "--workflow", "test.yml", "--commit", sha, "--json",
                          "databaseId,status,conclusion", check=False) or "[]")
     for r in runs:
@@ -109,26 +119,33 @@ def release():
     return f"v{n}"
 
 
-def main(pr):
-    approve(pr)  # whatever the verdict: no run is left waiting for a human
-    comments = json.loads(gh("pr", "view", pr, "--json", "comments"))["comments"]
-    # only the reviewer's own comments count: anyone (the PR author too) can write "VERDICT: accept"
-    body = next((c["body"] for c in reversed(comments) if (c.get("author") or {}).get("login") in REVIEWERS
-                 and re.search(r"^VERDICT:", c["body"], re.M)), "")
-    m = re.search(r"^VERDICT:\s*(accept|rework|reject)\b", body, re.M | re.I)
+def main(pr, sha=None):
+    """sha: the head the reviewer saw (REVIEWED_SHA, recorded after sync); only that commit is ever merged."""
+    sha = sha or head(pr)
+    approve(pr, sha)  # whatever the verdict: no run is left waiting for a human
+    info = json.loads(gh("pr", "view", pr, "--json", "comments,isCrossRepository"))
+    body = next((c["body"] for c in reversed(info["comments"]) if is_verdict(c)), "")
+    m = re.match(r"VERDICT:\s*(accept|rework|reject)\b", body, re.I)
     verdict = m[1].lower() if m else "rework"
     if verdict == "reject":
         label(pr, "rejected", ["rework"])
         gh("pr", "close", pr, "--comment", "Closed: rejected by review — see the VERDICT comment for the arguments.")
         return print(f"#{pr}: rejected")
     if verdict == "accept":
-        state = tests_state(pr)
+        state = tests_state(pr, sha)
+        if state == "success" and info.get("isCrossRepository"):
+            # a fork's code reaches every project on its next session start: a maintainer presses merge
+            gh("label", "create", "accepted", "--color", "0E8A16", check=False)
+            gh("pr", "edit", pr, "--add-label", "accepted", "--remove-label", "rework", check=False)
+            gh("pr", "comment", pr, "--body", f"Review accepted, tests green on {sha[:7]}: a fork PR waits for a maintainer's merge.")
+            return print(f"#{pr}: accepted, waits for a maintainer (fork)")
         if state == "success":
             gh("pr", "edit", pr, "--remove-label", "rework", check=False)
-            r = subprocess.run(["gh", "pr", "merge", pr, "--squash", "--delete-branch"], capture_output=True, text=True)
-            if r.returncode:  # main moved during the review: a push re-syncs (tools/sync.py) and re-reviews
+            r = subprocess.run(["gh", "pr", "merge", pr, "--squash", "--delete-branch", "--match-head-commit", sha],
+                               capture_output=True, text=True)
+            if r.returncode:  # main moved, or a push after the review: a push re-syncs (tools/sync.py) and re-reviews
                 gh("pr", "comment", pr, "--body", f"VERDICT: rework\n- Accepted, but the merge failed ({r.stderr.strip()[:200]}): "
-                   "main moved during the review; push again (or merge main) to re-sync and re-review.")
+                   "main or the PR head moved during the review; push again (or merge main) to re-sync and re-review.")
                 label(pr, "rework", ["rejected"])
                 return print(f"#{pr}: merge failed")
             bump(pr)
@@ -182,8 +199,7 @@ def stuck(now=None, quiet=5400, give_up=86400):
         idle = now - max(ts(p["commits"][-1]["committedDate"]), ts(p.get("updatedAt") or "1970-01-01T00:00:00Z"))
         if p.get("isDraft") or not quiet <= idle < give_up:  # draft; a review may be running; the sweep gave up
             continue
-        if not any((c.get("author") or {}).get("login") in REVIEWERS and c["body"].startswith(("VERDICT:", STOP))
-                   and c["createdAt"] > p["commits"][-1]["committedDate"] for c in p["comments"]):
+        if not any(is_verdict(c, ("VERDICT:", STOP)) and c["createdAt"] > p["commits"][-1]["committedDate"] for c in p["comments"]):
             out.append(str(p["number"]))
     return out
 
@@ -207,4 +223,4 @@ if __name__ == "__main__":
         open(sys.argv[3], "w", encoding="utf-8").write(review)
         print(f"branch={branch}")
     else:
-        main(sys.argv[1])
+        main(sys.argv[1], os.environ.get("REVIEWED_SHA") or None)

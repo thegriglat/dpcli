@@ -34,8 +34,27 @@ ask() {  # ask VAR "question" default — reads the terminal even under curl | b
   fi
   printf -v "$1" '%s' "${cur:-$3}"
 }
-ask LANG_TEXT "Language agents write in for people (replies, reports, plans, docs): en, ru, de, …" en
-ask LANG_COMMITS "Language of commit messages" en
+# a rerun keeps the languages already configured: Enter, --yes or no terminal must not reset them to en
+cur_lang() {  # cur_lang text|commits
+  python3 - "$1" <<'PY' 2>/dev/null || true
+import json, re, sys
+from pathlib import Path
+for name in ("dpcli.json", "dpcli.yml", "dpcli.yaml"):
+    p = Path(name)
+    if p.is_file():
+        t = p.read_text()
+        if p.suffix == ".json":
+            print((json.loads(t or "{}").get("language") or {}).get(sys.argv[1]) or "")
+        else:
+            block = re.search(r"^language:\s*\n((?:[ \t]+.*\n?)*)", t, re.M)
+            m = block and re.search(rf"^[ \t]+{sys.argv[1]}:\s*['\"]?([\w-]+)", block[1], re.M)
+            print(m[1] if m else "")
+        break
+PY
+}
+def_text=$(cur_lang text); def_commits=$(cur_lang commits)
+ask LANG_TEXT "Language agents write in for people (replies, reports, plans, docs): en, ru, de, …" "${def_text:-en}"
+ask LANG_COMMITS "Language of commit messages" "${def_commits:-en}"
 
 # ---- the submodule
 if git config -f .gitmodules --get submodule..dpcli.path >/dev/null 2>&1; then

@@ -20,7 +20,7 @@ class StatsTokens(unittest.TestCase):
         for _ in range(2):
             self.p.ok("task", "new", "web", "--type", "dp-engineer", "--title", "T", "--goal", "g", "--scope", "src",
                       "--check", "c", "true", "exit=0", "--no-copy")
-        logs = self.p.tmp / "home" / ".claude" / "projects" / re.sub(r"[/_.]", "-", str(self.p.root)) / "s1" / "subagents"
+        logs = self.p.tmp / "home" / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.p.root)) / "s1" / "subagents"
         logs.mkdir(parents=True)
 
         def agent(name, first, turns):
@@ -40,6 +40,15 @@ class StatsTokens(unittest.TestCase):
         self.assertIn("reviewers 0.05M (1)", out)
         self.assertIn("coordinators 25M (2)", out)  # 0.4M + 25M, printed without scientific notation
         self.assertIn("per task median 0.33M", out)  # WB-1: executor 0.3M + review 0.05M; WB-2: 0.3M
+
+
+class LogDir(unittest.TestCase):
+    def test_every_non_alphanumeric_character_is_a_dash(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+        from dpcli.commands.feedback import claude_logs
+        self.assertEqual(claude_logs("/home/u/my app+x_1.2").name, "-home-u-my-app-x-1-2")  # a space or + found no logs
 
 
 if __name__ == "__main__":

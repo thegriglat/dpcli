@@ -1,0 +1,1 @@
+- install.sh: a rerun keeps the configured language.text / language.commits as defaults instead of resetting them to en.
