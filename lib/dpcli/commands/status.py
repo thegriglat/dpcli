@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .. import config, gitx
-from ..journal import FINAL, all_modules, module_meta, question_answers, state_label, task_cards, task_states
+from ..journal import FINAL, all_modules, module_meta, open_questions, question_answers, state_label, task_cards, task_states
 from ..util import CLI, DpError, age, pretty, read_jsonl, rel, short
 
 
@@ -44,11 +44,8 @@ def module_status(mod, home, a, lines):
         note = f" — {short(s['note'], 60)}" if s["note"] and s["status"] in ("blocked", "checked") else ""
         rv = f" {s['rev']}" if s.get("rev") else ""
         lines.append(f"  {tid} {state_label(s)} {age(s['t'])} {card.get('type', '').removeprefix('dp-')}{rv}{extra}{old}{note}")
-    decs = read_jsonl(home / "decisions.jsonl")
-    answered = {x.get("answers") for x in decs if x.get("answers")}
-    for q in decs:
-        if q.get("kind") == "question" and q.get("id") not in answered:
-            lines.append(f"  ? {q['id']} awaits decision ({age(q['t'])}): {short(q['text'], 90)}")
+    for q in open_questions(home):
+        lines.append(f"  ? {q['id']} awaits decision ({age(q['t'])}): {short(q['text'], 90)}")
 
 
 def cmd_status(a):

@@ -149,8 +149,7 @@ def run_check(c, cwd, logdir, idx, tid):
         safe = safe.encode()[:100].decode(errors="ignore") + "-" + hashlib.sha1(name.encode()).hexdigest()[:10]
     log = logdir / f"{safe}.log"  # by name: --only or a re-created check must not leave stale logs under other numbers
     t0 = time.time()
-    # stdin closed: `prettier --check` without files reads stdin
-    code, so, se = run_bash(cmd, c.get("timeout", 900), cwd=wd, env=env, stdin=subprocess.DEVNULL)
+    code, so, se = run_bash(cmd, c.get("timeout", 900), cwd=wd, env=env, stdin=subprocess.DEVNULL)  # `prettier --check` reads stdin
     out = so + ("\n" + se if se else "")
     dur = time.time() - t0
     log.write_text(f"$ cd {wd}\n$ {cmd}\n[exit {code}, {dur:.0f} s]\n\n{out}")

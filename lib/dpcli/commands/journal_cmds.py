@@ -69,16 +69,14 @@ def cmd_log(a):
 
 
 def unread(stamp_p, *journals):
-    """Records of each journal not yet read, by the marker "<records read> …" (journals are append-only: a count misses
-    nothing written in the second of a read, which a time marker did). A legacy time marker: records from that time on.
-    -> ([new records per journal], marker to write)."""
+    """([unread records per journal], new marker): the marker counts records read (journals are append-only; a time
+    marker missed what was written in the second of a read); a legacy time marker reads records from that time on."""
     mark = stamp_p.read_text().split() if stamp_p.exists() else []
     recs = [read_jsonl(j) for j in journals]
     if len(mark) == len(journals) and all(x.isdigit() for x in mark):
         new = [r[int(n):] for r, n in zip(recs, mark)]
     else:
-        since = mark[0] if mark else ""
-        new = [[x for x in r if x.get("t", "") >= since] for r in recs]
+        new = [[x for x in r if x.get("t", "") >= (mark or [""])[0]] for r in recs]
     return new, " ".join(str(len(r)) for r in recs) + "\n"
 
 

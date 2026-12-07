@@ -44,10 +44,8 @@ def run_bash(cmd, timeout, **kw):
         out, err = pr.communicate(timeout=timeout)
         return pr.returncode, out, err
     except subprocess.TimeoutExpired:
-        try:
+        with contextlib.suppress(OSError):
             os.killpg(pr.pid, signal.SIGKILL)
-        except OSError:
-            pass
         try:
             out, err = pr.communicate(timeout=10)
         except subprocess.TimeoutExpired:  # a child left the group (setsid) and holds the pipe
@@ -69,8 +67,7 @@ def read_json(p):
         raise DpError(f"{p}: invalid JSON ({e})")
 
 
-def write_json(p, obj):
-    """Whole or not at all: a reader in another process never sees a half-written card, a crash never leaves one."""
+def write_json(p, obj):  # temp + rename: no reader or crash ever sees half a card
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
