@@ -1,1 +1,0 @@
-- update --auto: never commits files the user had already edited (CLAUDE.md, .claude/agents, …) before it ran; it updates and says what to commit by hand.

@@ -1,1 +1,0 @@
-- accept: a check that hits its timeout now kills everything it started (its whole process group), not only bash, and its log keeps the output up to the timeout; worktree.setup likewise.

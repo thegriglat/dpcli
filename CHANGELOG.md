@@ -1,5 +1,20 @@
 # Changelog
 
+## 67
+- accept: a check that passed on the same tree (clean copy, same check definition) is reused instead of run again — the coordinator's accept after the executor's `--dry`, and a re-check after a fast-forward merge (`--fresh` runs everything); files outside `scope` are a `WARN` listed in the event, not FAIL (`dont_touch` still fails): the same checks ran up to four times per task and a forgotten file cost a rework round.
+- Task cards, reports and results are written atomically (temp file + rename): a reader in another process never sees a half-written card. `decide --ask` and `feedback new` take a lock, so parallel calls get distinct Qn / F-n.
+- accept: a check that hits its timeout now kills everything it started (its whole process group), not only bash, and its log keeps the output up to the timeout; worktree.setup likewise.
+- stats --tokens and harness-retro cost.py find Claude Code's logs for project paths with spaces or other non-alphanumeric characters.
+- contribute: a fix next to a similar open PR is sent as its own PR (`Related: #n`), not a +1; the +1 recorded the other PR and its merge deleted the unsent fix branch.
+- docs: `findings` reads `*-findings.md` without frontmatter; `check` reports a non-path `related` item instead of crashing and decodes `%20` in links; `init` no longer marks hand-written `*-findings.md` as generated.
+- inbox: the read marker counts journal records instead of storing a time, so a note or decision written in the same second as a read is no longer skipped (`inbox <ID>`) or shown twice (`inbox <module>`); old markers still work.
+- install.sh: a rerun keeps the configured language.text / language.commits as defaults instead of resetting them to en.
+- merge: with protect_main, a module or task whose base is not main is refused `--into main`, as deliver already did.
+- update --auto: never commits files the user had already edited (CLAUDE.md, .claude/agents, …) before it ran; it updates and says what to commit by hand.
+- Agents run the main session's model (`model: inherit`; engineer and researcher at `effort: high`; mechanic and status stay haiku), the "don't polish" rule becomes "correct and finished" (complete features, UI consistent with the product, screenshots for UI work), executors decide unclear points themselves and note them in `uncertain` (`blocked` only for costly-to-undo guesses), engineer and researcher get WebSearch/WebFetch: work through dpcli came out visibly simpler than the same task done by one agent.
+- Fewer hand-offs: no coordinator for modules of ≤ 5 tasks, the coordinator runs wave after wave until a gate, `<m> done` or a long context, contracts only for interfaces between parallel tasks or modules.
+- update: the hourly auto check also runs on `task new` and `module new` (executors are subagents with no SessionStart hook), works from a task copy on the main copy's `.dpcli` instead of skipping silently, and the SessionStart hook is fail-open from `$CLAUDE_PROJECT_DIR` (`init` rewrites the old relative one); a PR in rework is the hub's to finish, not the sender's.
+
 ## 66
 - accept: a check name longer than 120 bytes (a tests filter with several paths) is cut and suffixed with its hash in the log file name; it used to crash with OSError "File name too long".
 

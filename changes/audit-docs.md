@@ -1,1 +1,0 @@
-- docs: `findings` reads `*-findings.md` without frontmatter; `check` reports a non-path `related` item instead of crashing and decodes `%20` in links; `init` no longer marks hand-written `*-findings.md` as generated.
