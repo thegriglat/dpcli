@@ -1,5 +1,8 @@
 # Changelog
 
+## 68
+- Trimmed the agent-models section from the workflow template (the models are in the agents' frontmatter) and its two references.
+
 ## 67
 - accept: a check that passed on the same tree (clean copy, same check definition) is reused instead of run again — the coordinator's accept after the executor's `--dry`, and a re-check after a fast-forward merge (`--fresh` runs everything); files outside `scope` are a `WARN` listed in the event, not FAIL (`dont_touch` still fails): the same checks ran up to four times per task and a forgotten file cost a rework round.
 - Task cards, reports and results are written atomically (temp file + rename): a reader in another process never sees a half-written card. `decide --ask` and `feedback new` take a lock, so parallel calls get distinct Qn / F-n.
